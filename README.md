@@ -7,10 +7,36 @@ My OSX dotfiles
 Run the following command in a terminal to bootstrap a new machine
 
 ```sh
-/bin/bash -c 'bootstrap="$(curl -fsSL https://raw.githubusercontent.com/danlannz/dotfiles/master/bootstrap.sh)" && /bin/bash -c "$bootstrap" bootstrap.sh "$@"' --
+/bin/bash -c '
+  set -eu
+  ref="${DOTFILES_REF-master}"
+  case "$ref" in ""|-*|*[!a-zA-Z0-9._/-]*) echo "Invalid DOTFILES_REF." >&2; exit 2 ;; esac
+  revision="$ref"
+  if ! [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+    revision="$(curl -fsSL --retry 2 --max-time 60 --proto "=https" --proto-redir "=https" \
+      -H "Accept: application/vnd.github.sha" -H "X-GitHub-Api-Version: 2022-11-28" \
+      "https://api.github.com/repos/danlannz/dotfiles/commits/${ref//\//%2F}")"
+  fi
+  [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "Could not resolve a full commit SHA." >&2; exit 1; }
+  download="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-bootstrap.XXXXXX")"
+  cleanup_download() {
+    local status=$?
+    trap - EXIT
+    /bin/rm -f "$download/bootstrap.sh"
+    /bin/rmdir "$download"
+    exit "$status"
+  }
+  trap cleanup_download EXIT
+  curl -fsSL --retry 2 --max-time 60 --proto "=https" --proto-redir "=https" \
+    "https://raw.githubusercontent.com/danlannz/dotfiles/$revision/bootstrap.sh" --output "$download/bootstrap.sh"
+  grep -Fxq "# Supports DOTFILES_REVISION pinning." "$download/bootstrap.sh" || {
+    echo "Selected bootstrap predates revision pinning; select the modernisation branch until master is merged." >&2; exit 1;
+  }
+  DOTFILES_REVISION="$revision" /bin/bash "$download/bootstrap.sh" "$@"
+' --
 ```
 
-Bootstrap requires Bash (including macOS's system `/bin/bash`), not POSIX `sh`. The outer Bash command stops if the download fails; the inner Bash runs only a successful download. Optional `--debug` / `--app-store` flags go after the final `--`. Standalone security/update action modes are described below; they do not run full provisioning.
+Bootstrap requires Bash (including macOS's system `/bin/bash`), not POSIX `sh`. The command resolves `DOTFILES_REF` (default `master`) once through GitHub's SHA-only API, or accepts a full lowercase 40-character commit SHA directly. It downloads that immutable revision into a private temporary file and passes the same SHA to bootstrap; failed resolution/download or a legacy bootstrap stops before execution. The temporary file is removed on exit, preserving the child status. Optional `--debug` / `--app-store` flags go after the final `--`. Standalone security/update action modes are described below; they do not run full provisioning.
 
 ### App Store apps
 
@@ -29,7 +55,7 @@ Without `--app-store`, bootstrap installs the regular `.Brewfile` and defers App
 
 The retry uses the separate native `Brewfile.app-store`, checks for missing apps, and does not upgrade existing apps or rerun security settings, linking, or post-install hooks. Failed installs return a failure status; rerunning after sign-in retries missing apps, while a satisfied manifest is a no-op. Current `mas` cannot reliably report account status, so neither command attempts to detect login or handle credentials. Xcode remains conditional on the host macOS version.
 
-The remote command above uses published `master`. Modernisation work is now published on [`chore/mise-deployment`](https://github.com/danlannz/dotfiles/tree/chore/mise-deployment), but is **not merged into `master`**; that command still downloads the older baseline. Branch publication/green CI is not a host rollout or published-master bootstrap acceptance.
+The remote command above uses published `master`. Modernisation work is now published on [`chore/mise-deployment`](https://github.com/danlannz/dotfiles/tree/chore/mise-deployment), but is **not merged into `master`**; the command now refuses that older bootstrap before provisioning. Until merge, prefix the command with `DOTFILES_REF=chore/mise-deployment` (or an explicitly reviewed published commit SHA). Existing checkouts at another revision are preserved and require manual review, not automatic rebasing/stashing. Branch publication/green CI is not a host rollout or published-master bootstrap acceptance. See [published-source bootstrap](docs/published-bootstrap.md) for source verification, conflict handling and the fresh-guest acceptance gate. Explicit `bash ~/.dotfiles/bootstrap.sh` without a revision uses that local checkout as-is, without fetching/updating it.
 
 ### Deployment and runtime ownership
 

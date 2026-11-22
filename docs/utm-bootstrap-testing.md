@@ -29,6 +29,8 @@ Full end-to-end bootstrap has **not** passed: separate full reruns encountered H
 
 ## Storage and cleanup
 
+**Latest cleanup:** after explicit approval, native UTM deletion removed the stopped `dotfiles-bootstrap-arm64-fix` (`4065E9DB-3A6F-4625-8D8D-199238CC1C59`), `dotfiles-sequoia-fresh-default` (`3AD6EBF5-8D76-490C-864D-1AD33FD87AD3`) and `dotfiles-desktop-fresh` (`0650CBAE-667D-470A-A260-12456F57743D`) clones. Only stopped baseline `D951A492-967F-4FB6-A6DA-0C831D2B4759` remains registered; its config SHA-256 is unchanged (`500374e95f180f48f0f6ab296d5c6330a67f1753128c1d7ffb9b592042d145d7`). No snapshots were listed. The cached IPSW and host-side test evidence were retained. Host free space increased from about **14 GiB to 86 GiB**, not the sum of clone `du` sizes, due to APFS sharing. Installed apps/guest permissions/local state in those clones are gone; earlier test results are historical. Do not reuse their SSH transports: new tests require a new clone UUID/MAC and guarded transport. No new VM was created or started during cleanup.
+
 These test instances are VM clones, not lightweight Git branches. Their sparse disks grow as data is written; a 64 GiB virtual capacity is not an immediate 64 GiB allocation. APFS may share unchanged clone extents, so `du` totals can count shared data repeatedly and are not a guarantee of space reclaimed by deletion. Actual behaviour also depends on the clone/copy mechanism.
 
 On 2026-11-03, before the full package attempt, `du` reported approximately 22 GiB for the baseline and 24 GiB for each diagnostic clone, plus 16 GiB for the cached macOS restore image. After the attempt, the active test clone reported 53 GiB and host free space was about 59 GiB. The guest had only 6.3 GiB free. Monitor both filesystems independently: deleting another VM frees host space, but does not enlarge this guest's virtual disk.
@@ -60,6 +62,12 @@ utmctl start dotfiles-bootstrap-test
 ```
 
 Run all experiments on `dotfiles-bootstrap-test`, not the baseline. A stopped clean clone is a straightforward reset point; do not assume snapshots restore every host-side or network-side effect. Confirm snapshot functionality on this UTM/backend before relying on it. This UTM clone retained the baseline's MAC address: do not run both simultaneously without changing one VM's network address.
+
+## Published-source acceptance (M07)
+
+The next fresh run follows [published-source bootstrap](published-bootstrap.md): resolve/download an explicitly selected published feature ref or commit through the **exact README command**, then verify that checkout HEAD and bootstrap bytes match. Use non-CI mode to exercise the normal seed-only defaults stage. `master` remains unmerged; the new downloader refuses its legacy bootstrap before execution. No production bundle/overlay, inherited Homebrew cache or preinstalled dependencies should be introduced into an untouched-run claim.
+
+The older local-bundle procedure below remains useful for offline fixtures and historical reproduction, but is not published-source acceptance. Previously used guest UUIDs/transports are retired after the approved cleanup; create a new isolated clone/transport. Account/GUI login and native consent remain manual gates. The old 64 GiB guest hit package staging limits; verify suitable new-guest disk capacity and host headroom before a full run.
 
 ## Test the exact local branch
 

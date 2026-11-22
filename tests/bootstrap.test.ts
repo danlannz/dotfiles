@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ function [() {
 function uname() { printf '%s\n' "$FAKE_ARCH"; }
 function groups() { printf 'staff admin\n'; }
 function sudo() {
-  printf 'bootstrap interpreter=%s\nsudo %s\n' "$BASH" "$*" >> "$TRACE"
+  printf 'bootstrap interpreter=%s\nsource revision=%s\nsudo %s\n' "$BASH" "$DOTFILES_REVISION" "$*" >> "$TRACE"
   # Native macOS sudo rejects -n combined with standalone -k; -k itself never prompts.
   if builtin [ "$*" = '--non-interactive --reset-timestamp' ]; then return 2; fi
   case " $* " in
@@ -82,12 +82,25 @@ function softwareupdate() { printf 'softwareupdate %s\n' "$*" >> "$TRACE"; print
 function curl() {
   printf 'curl %s\n' "$*" >> "$TRACE"
   if builtin [ "$DOWNLOAD_STATUS" != 0 ]; then return "$DOWNLOAD_STATUS"; fi
-  if builtin [ "$ENTRYPOINT" = documented ]; then /bin/cat "$BOOTSTRAP_SCRIPT"; return; fi
+  if builtin [ "$ENTRYPOINT" = documented ]; then
+    case "$*" in
+      *api.github.com/repos/danlannz/dotfiles/commits/*)
+        builtin [ "$RESOLVE_STATUS" = 0 ] || return "$RESOLVE_STATUS"
+        printf '%s\n' "$RESOLVED_REVISION"; return ;;
+    esac
+    builtin [ "$SOURCE_DOWNLOAD_STATUS" = 0 ] || return "$SOURCE_DOWNLOAD_STATUS"
+  fi
   local output=''
   while builtin [ "$#" -gt 0 ]; do
     case "$1" in -o|--output) output="$2"; shift ;; esac
     shift
   done
+  if builtin [ "$ENTRYPOINT" = documented ]; then
+    if builtin [ -n "$output" ]; then
+      if builtin [ "$LEGACY_SOURCE" = 1 ]; then printf '#!/bin/bash\necho legacy\n' > "$output"; else /bin/cat "$BOOTSTRAP_SCRIPT" > "$output"; fi
+    else /bin/cat "$BOOTSTRAP_SCRIPT"; fi
+    return
+  fi
   builtin [ -n "$output" ] || return 2
   printf '#!/bin/bash\nprintf "installer ran\\n" >> "$TRACE"\nif [[ "$INSTALL_STATUS" = 0 && -z "$INSTALL_NO_BINARY" ]]; then touch "$BREW_MARKER"; fi\nexit "$INSTALL_STATUS"\n' > "$output"
 }
@@ -136,6 +149,7 @@ beforeEach(() => {
   writeFileSync(join(directory, 'bin/sudo'), '#!/bin/sh\nexit 91\n', { mode: 0o755 });
   const fixtureRepo = join(directory, 'home/.dotfiles');
   mkdirSync(join(fixtureRepo, 'script'), { recursive: true });
+  copyFileSync(bootstrap, join(fixtureRepo, 'bootstrap.sh'));
   copyFileSync(fileURLToPath(new URL('../script/setup-app-store', import.meta.url)), join(fixtureRepo, 'script/setup-app-store'));
   copyFileSync(fileURLToPath(new URL('../Brewfile.app-store', import.meta.url)), join(fixtureRepo, 'Brewfile.app-store'));
   writeFileSync(join(fixtureRepo, 'script/setup'), '#!/bin/bash\ncommand -v mise >/dev/null || exit 91\nprintf "fixture setup\\n" >> "$TRACE"\nprintf "setup diagnostics\\n" >&2\nexit "${SETUP_STATUS:-0}"\n', { mode: 0o755 });
@@ -150,7 +164,8 @@ function environment(overrides: Record<string, string> = {}, entrypoint = 'bash'
       HOME: join(directory, 'home'), USER: 'fixture', PATH: `${directory}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, ENTRYPOINT: entrypoint,
       CI: '1', CLT_PRESENT: '1', CLT_MARKER: join(directory, 'clt-installed'), GIT_CREDENTIAL_MODEL: '0', FILEVAULT_STATUS: 'FileVault is On.', FILEVAULT_EXIT: '0', FIREWALL_STATUS: 'Firewall is enabled. (State = 1)', FIREWALL_EXIT: '0', FIREWALL_APPLY_STATUS: '0', UPDATE_INSTALL_STATUS: '0', UPDATE_STATUS: 'No new software available.', UPDATE_EXIT: '0', SUDO_VALIDATE_STATUS: '0', SUDO_RESET_STATUS: '0', AUTH_MODEL: '0', FAST_CLOCK: '0', HOLD_UPDATE: '0', AUTH_FAIL_DURING_HOLD: '0',
       AUTH_MARKER: join(directory, 'authorized'), HOLD_MARKER: join(directory, 'held'), RELEASE_MARKER: join(directory, 'release'), REFRESH_MARKER: join(directory, 'refreshed'), TMPDIR: join(directory, 'tmp'), TRACE: join(directory, 'trace'),
-      BOOTSTRAP_SCRIPT: bootstrap, DOCUMENTED_BOOTSTRAP: documentedCommand, FAKE_ARCH: 'arm64', EXISTING_BREW: '', HOMEBREW_PREFIX: '',
+      BOOTSTRAP_SCRIPT: join(directory, 'home/.dotfiles/bootstrap.sh'), DOCUMENTED_BOOTSTRAP: documentedCommand,
+      RESOLVED_REVISION: '1234567890abcdef1234567890abcdef12345678', RESOLVE_STATUS: '0', SOURCE_DOWNLOAD_STATUS: '0', LEGACY_SOURCE: '0', FAKE_ARCH: 'arm64', EXISTING_BREW: '', HOMEBREW_PREFIX: '',
       HAVE_MISE: '1', MISE_INSTALL_STATUS: '0', MISE_NO_BINARY: '0', MISE_MARKER: join(directory, 'mise-installed'),
       DOWNLOAD_STATUS: '0', INSTALL_STATUS: '0', BREW_MARKER: join(directory, 'native-brew-installed'), STOP_AT_UPDATE: '1', CONTINUE_TO_BUNDLE: '0', APP_STORE_CHECK_STATUS: '0', APP_STORE_INSTALL_STATUS: '0', ...overrides,
   };
@@ -174,6 +189,46 @@ test('the documented download command propagates fetch failure without running a
   expect(result.exitCode, result.stderr.toString()).toBe(22);
   expect(result.trace).toContain('curl ');
   expect(result.trace).not.toContain('sudo ');
+});
+
+test('the documented command resolves master once and passes its exact revision to the downloaded Bash script', () => {
+  const result = run({ EXISTING_BREW: '/opt/homebrew/bin/brew' }, [], 'documented');
+  expect(result.exitCode, result.stderr.toString()).toBe(77);
+  expect(result.trace).toContain('api.github.com/repos/danlannz/dotfiles/commits/master');
+  expect(result.trace).toContain('raw.githubusercontent.com/danlannz/dotfiles/1234567890abcdef1234567890abcdef12345678/bootstrap.sh');
+  expect(result.trace).toContain('source revision=1234567890abcdef1234567890abcdef12345678');
+});
+
+test('the documented command accepts slash-containing branches and pins the resolved response', () => {
+  const result = run({ EXISTING_BREW: '/opt/homebrew/bin/brew', DOTFILES_REF: 'chore/mise-deployment' }, [], 'documented');
+  expect(result.exitCode, result.stderr.toString()).toBe(77);
+  expect(result.trace).toContain('commits/chore%2Fmise-deployment');
+  expect(result.trace).toContain('source revision=1234567890abcdef1234567890abcdef12345678');
+  expect(readdirSync(join(directory, 'tmp'))).toEqual([]);
+});
+
+test('a full published commit skips the API lookup but still pins download and bootstrap', () => {
+  const sha = 'abcdef0123456789abcdef0123456789abcdef01';
+  const result = run({ EXISTING_BREW: '/opt/homebrew/bin/brew', DOTFILES_REF: sha }, [], 'documented');
+  expect(result.exitCode).toBe(77);
+  expect(result.trace).not.toContain('api.github.com');
+  expect(result.trace).toContain(`raw.githubusercontent.com/danlannz/dotfiles/${sha}/bootstrap.sh`);
+  expect(result.trace).toContain(`source revision=${sha}`);
+});
+
+test.each([
+  { env: { RESOLVE_STATUS: '22' }, status: 22 },
+  { env: { RESOLVED_REVISION: 'not-a-sha' }, status: 1 },
+  { env: { SOURCE_DOWNLOAD_STATUS: '22' }, status: 22 },
+  { env: { LEGACY_SOURCE: '1' }, status: 1 },
+  { env: { DOTFILES_REF: 'master;unexpected' }, status: 2 },
+  { env: { DOTFILES_REF: '' }, status: 2 },
+])('resolution/download/legacy failures never execute provisioning and clean owned temporary files: %j', ({ env, status }) => {
+  const result = run(env, [], 'documented');
+  expect(result.exitCode, result.stderr.toString()).toBe(status);
+  expect(result.trace).not.toContain('sudo ');
+  expect(result.trace).not.toContain('brew ');
+  expect(readdirSync(join(directory, 'tmp'))).toEqual([]);
 });
 
 test('the documented command executes a successful download with Bash', () => {
@@ -389,9 +444,9 @@ test('an unrelated inherited installer variable is never passed to privileged cl
 });
 
 test('Homebrew provisioning reaches the next stage without tapping built-in or retired repositories', () => {
-  const result = run({ STOP_AT_UPDATE: '0', EXISTING_BREW: '/opt/homebrew/bin/brew' });
+  const result = run({ STOP_AT_UPDATE: '0', EXISTING_BREW: '/opt/homebrew/bin/brew', MISE_INSTALL_STATUS: '78' });
   expect(result.exitCode).toBe(78);
-  expect(result.trace).toContain('checkpoint after Homebrew provisioning');
+  expect(result.trace).toContain('brew install mise');
   expect(result.trace).not.toContain('unexpected inline tap bundle');
 });
 

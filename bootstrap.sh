@@ -1,4 +1,5 @@
 #!/bin/bash
+# Supports DOTFILES_REVISION pinning.
 
 # based on this https://github.com/mikemcquaid/strap
 #/ Usage: bootstrap.sh [--debug] [--app-store | --security-check | --security-apply | --macos-updates]
@@ -23,6 +24,18 @@ if [ "$MODE" != bootstrap ]; then
     echo "Explicit security/update changes are not allowed in CI." >&2
     exit 2
   fi
+fi
+# Remote entry points must supply the immutable revision they downloaded.
+DOTFILES_REVISION=${DOTFILES_REVISION:-}
+if [ "$MODE" = bootstrap ] && [ -n "$DOTFILES_REVISION" ]; then
+  case "$DOTFILES_REVISION" in
+    *[!0-9a-f]* ) echo 'DOTFILES_REVISION must be a full lowercase 40-character commit SHA.' >&2; exit 2 ;;
+  esac
+  [ "${#DOTFILES_REVISION}" -eq 40 ] || { echo 'DOTFILES_REVISION must be a full lowercase 40-character commit SHA.' >&2; exit 2; }
+fi
+if [ "$MODE" = bootstrap ] && [ -z "$DOTFILES_REVISION" ] && ! [ "$0" -ef "$HOME/.dotfiles/bootstrap.sh" ]; then
+  echo 'Use the documented revision-pinned download command, or explicitly run ~/.dotfiles/bootstrap.sh locally.' >&2
+  exit 2
 fi
 [[ -o xtrace ]] && DEBUG="1"
 SUCCESS=""
@@ -392,27 +405,42 @@ log "Checking for software updates (read-only):"
 list_updates
 echo "macOS updates deferred. Review System Settings or explicitly run bootstrap.sh --macos-updates."
 
-# Setup dotfiles
-if [ -n "$GITHUB_USER" ]; then
-  DOTFILES_URL="https://github.com/$GITHUB_USER/dotfiles"
+# A published-source run may reuse only the exact clean revision selected by its
+# downloader. Never switch, reset, pull, rebase or autostash an existing checkout.
+verify_dotfiles_revision() {
+  local top origin revision dirty
+  top=$(git -C "$HOME/.dotfiles" rev-parse --show-toplevel) || abort '~/.dotfiles is not a working Git checkout.'
+  [ "$top" -ef "$HOME/.dotfiles" ] || abort '~/.dotfiles is not the root of its Git checkout.'
+  origin=$(git -C "$HOME/.dotfiles" config --get-all remote.origin.url) || abort 'Dotfiles origin is missing.'
+  case "$origin" in
+    "$DOTFILES_URL"|"$DOTFILES_URL.git"|"git@github.com:$GITHUB_USER/dotfiles.git") ;;
+    *) abort 'Dotfiles origin differs from the selected repository; existing files were preserved.' ;;
+  esac
+  revision=$(git -C "$HOME/.dotfiles" rev-parse --verify HEAD) || abort 'Dotfiles HEAD could not be verified.'
+  [ "$revision" = "$DOTFILES_REVISION" ] || abort 'Existing dotfiles revision differs; review/update it manually before retrying.'
+  dirty=$(git -C "$HOME/.dotfiles" status --porcelain=v1 --untracked-files=all) || abort 'Dotfiles working-tree status could not be verified.'
+  [ -z "$dirty" ] || abort 'Dotfiles has local changes/untracked files; preserve/review them before retrying.'
+  cmp -s "$0" "$HOME/.dotfiles/bootstrap.sh" || abort 'Downloaded bootstrap does not match the selected checkout.'
+}
 
-  if git ls-remote "$DOTFILES_URL" &>/dev/null; then
-    log "Fetching $GITHUB_USER/dotfiles from GitHub:"
-    if [ ! -d "$HOME/.dotfiles" ]; then
-      log "Cloning to ~/.dotfiles:"
-      git clone $Q "$DOTFILES_URL" ~/.dotfiles
-    else
-      (
-        cd ~/.dotfiles
-        git pull $Q --rebase --autostash
-      )
-    fi
+# Setup dotfiles
+if [ -n "$DOTFILES_REVISION" ]; then
+  DOTFILES_URL="https://github.com/$GITHUB_USER/dotfiles"
+  if [ ! -e "$HOME/.dotfiles" ] && [ ! -L "$HOME/.dotfiles" ]; then
+    log "Cloning dotfiles at immutable revision $DOTFILES_REVISION:"
+    git clone $Q --no-checkout "$DOTFILES_URL" "$HOME/.dotfiles"
+    git -C "$HOME/.dotfiles" fetch $Q --no-tags origin "$DOTFILES_REVISION"
+    git -C "$HOME/.dotfiles" checkout $Q --detach "$DOTFILES_REVISION"
     logk
   fi
+  verify_dotfiles_revision
+  printf 'Verified published dotfiles revision: %s\n' "$DOTFILES_REVISION"
+else
+  echo 'Using the explicitly invoked local checkout without fetching or updating it.'
 fi
 
-# Deployment needs mise before Bundle can read the linked Brewfile. A local
-# checkout is still usable when the GitHub availability probe is offline.
+# Deployment needs mise before Bundle can read the linked Brewfile. Explicit
+# local execution remains available without a GitHub source lookup.
 if [ -d "$HOME/.dotfiles" ]; then
   # Ensure the chosen provider after its metadata refresh, even when an older
   # mise is already in PATH: linking requires the new declaration's minimum.

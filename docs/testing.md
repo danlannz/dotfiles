@@ -16,9 +16,9 @@ Without mise, `bun test` remains the ordinary regression command. It does not do
 
 ## Bootstrap entry-point checks
 
-Bootstrap now declares `/bin/bash`, and the README's download command explicitly invokes Bash. A failed `curl` must fail the outer command rather than executing an empty installer; optional arguments after the final `--` reach bootstrap unchanged.
+Bootstrap declares `/bin/bash`; the README command resolves/downloads one immutable revision into a private temporary file and invokes Bash on that file with the same SHA. Ref/API/download/legacy failures stop before execution; optional arguments after the final `--` reach bootstrap unchanged. See the [published-source contract](published-bootstrap.md).
 
-Tests execute the actual file without an interpreter override and execute the exact README command with a controlled download. Only OS/package/network boundaries are replaced, with a fail-closed sudo executable if a shell drops the exported mocks. They cover interpreter selection, successful download execution, download failure and argument forwarding. A bare executable invocation with `--unknown` also exits **2** in the disposable macOS guest before privileged work. These checks do **not** validate the feature branch through the remote `master` URL, or rerun privileged provisioning on the host.
+Tests execute the actual file without an interpreter override and execute the exact README command with a controlled download. Only OS/package/network boundaries are replaced, with a fail-closed sudo executable if a shell drops the exported mocks. They cover interpreter selection, one-time API resolution, full-SHA bypass, encoded branch names, legacy/malformed/download failures, owned temporary-file cleanup and argument forwarding. Separate real-Git fixtures use private configuration and file-only remotes to verify non-default revision selection, repeat preservation, forks/edits/target conflicts and downloaded-versus-checked-out byte identity. A bare executable invocation with `--unknown` also exits **2** in the disposable macOS guest before privileged work. These checks do **not** validate the feature branch through the remote `master` URL, or rerun privileged provisioning on the host.
 
 ## Reviewed preference stage
 
