@@ -41,9 +41,23 @@ The user explicitly approved reinstalling **only this clone** from the cached Se
 
 A private, ad-hoc-signed Apple `VZMacOSInstaller` helper (only the Virtualization entitlement) used the same clone's platform data, 128 GiB raw disk and auxiliary storage. Preflight checked UUID/name/backend, stopped state, native configuration validity, cached IPSW size, contained paths and independent file inodes. Scoped logs pinpointed a preflight stall at config reading to native SystemPolicyAppData prompting for iTerm. The user resolved native consent; no TCC/SIP policy was changed programmatically.
 
-Apple installation reached **100%**, completed in **225 seconds**, stopped natively and exited **0** (`native-reinstall-result.json`, `native-install-exit.json`). Only then was the test VM started in UTM for **Setup Assistant**. The baseline remains stopped and 64 GiB. Host free space is approximately **60 GiB**. No dotfiles bootstrap has run. Post-install guest filesystem capacity remains unverified until account setup/Remote Login; re-establish SSH credentials/host-key identity after reinstall rather than blindly reusing pre-install keys. No host home/credentials are shared.
+Apple installation reached **100%**, completed in **225 seconds**, stopped natively and exited **0** (`native-reinstall-result.json`, `native-install-exit.json`). Only then was the test VM started in UTM for **Setup Assistant**. The user completed disposable-account setup and Remote Login. UUID/MAC-bound SSH identity was re-established with the newly generated host key, preserving the previous known-hosts file. Native preflight confirmed console user `bootstrap`, a **131.5 GB APFS container /103 GiB available**, and absent Homebrew/CLT/dotfiles. The baseline remains stopped and 64 GiB. The first published bootstrap attempt below is a failure, not an untouched provisioning pass. No host home/credentials are shared.
 
 Private installer, source-reference, consent, progress and CI evidence: `~/Library/Caches/dotfiles-vm/m07-published-bootstrap/`.
+
+## First published attempt: native authorization hand-off blocked
+
+The exact README command from published **`cd59c28`** ran in a guest PTY with full-SHA selection and **CI unset**. Production bootstrap/repository code came from GitHub, not a source bundle/overlay. The caller's existing isolated test credential provider answered the initial native sudo prompt transiently; bootstrap generated no password file/provider.
+
+- CLT, Homebrew **7.0.15**, immutable source download/checkout/byte verification and native dotfile deployment passed. Checkout remained clean at the selected SHA.
+- Brewfile installation stopped after **185 formulae/dependencies and 10 casks** were installed. Post-install shell/runtime/agent/terminal/defaults hooks were not reached. Existing installed packages/files remain; the guest is no longer untouched.
+- Homebrew's actual `utils/sudo.sh` explicitly calls **`sudo --reset-timestamp`** and `sudo -n -k -l` during its capability check. Bootstrap's refresher consequently detected revoked authorization and queued termination. Homebrew later waited at a separate plain `Password:` prompt; no credential was sent to that prompt.
+- The marked-prompt driver counted one answered bootstrap prompt; that is **not** the total prompt count. The final log confirms a second, unanswered vendor prompt. After confirming no privileged installer was active (only Ruby and waiting sudo), a scoped interrupt released the wait. Bootstrap's queued termination/cleanup then returned **143**, propagated through the exact downloader/SSH exit marker.
+- A separate one-second native authorization-only probe confirmed causality on this guest: validation **before=0**, official Homebrew helper **=0**, validation **after=1**. This is immediate vendor invalidation, not a five-minute expiry or inferred TTY mismatch. The probe used its own terminal/session and cleaned its authorization; no package/security-policy changes occurred.
+
+**Remediation decision pending:** respect Homebrew's security check and design an explicit native authorization hand-off, accepting additional vendor prompts when required. Do not spoof internal `HOMEBREW_SUDO_CHECKED` state, store a password or weaken sudoers/cache policy to preserve a one-prompt claim. The existing 75-second controlled sudo fixture never established this full vendor-composition behavior. A resumed run after a fix must not be labelled untouched first-run acceptance.
+
+Evidence: `first-bootstrap.log`/`first-bootstrap-result.json`, `first-attempt-final-state.log`, captured `homebrew-sudo.sh`, `sudo-reset-probe.log`/result in the private M07 evidence directory. [Exact Homebrew source](https://github.com/Homebrew/brew/blob/3e47189a707c739ee1278a28a3b845f5834574e6/Library/Homebrew/utils/sudo.sh).
 
 ## Fresh guest acceptance plan
 
