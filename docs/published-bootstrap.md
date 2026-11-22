@@ -31,7 +31,19 @@ Cleanup removes only its newly created temporary script and empty directory, ret
 
 Public command-boundary tests exercise the exact README command, resolution/download failures, slash-containing branch selection, full-SHA API bypass, legacy rejection, argument forwarding and owned cleanup. Real Git fixtures use isolated HOME/config, file-only transport and a private remote to cover selecting a non-default commit, repeat behavior after upstream advancement, existing branches/edits/untracked files/forks, source-byte mismatch, malformed/unavailable revisions and target-file conflicts. OS, sudo, package and network boundaries are controlled; no host provisioning occurs.
 
-Current host result: **197 pass /58 intentional skips**, 255 tests across 20 files, plus shell/Ruby/ShellCheck/actionlint/whitespace checks. This is not fresh-guest or hosted acceptance for the new checkpoint. Native guest results must be recorded separately after publication.
+Current host result: **197 pass /58 intentional skips**, 255 tests across 20 files, plus shell/Ruby/ShellCheck/actionlint/whitespace checks. The implementation is now published as `cd59c288c5e4be1b8e2837043703b95e403340e2` and its [hosted run passed](https://github.com/danlannz/dotfiles/actions/runs/45068872476). Native guest bootstrap acceptance remains separate and pending.
+
+### Native guest preparation
+
+The new test VM is `dotfiles-published-bootstrap` (`F4AFC941-5274-48EF-A645-8DB49A1E626D`, MAC `02:f4:af:c9:41:07`). Before reinstall, guarded SSH at `192.168.64.6` confirmed no Homebrew/CLT/dotfiles and no desktop login. Although the user enlarged the raw disk to **128 GiB**, the old 62.8 GB APFS container could not grow: the separate 5.4 GB Recovery partition blocked the trailing space, confirmed by native read-only resize limits. Recovery was not manually removed/moved.
+
+The user explicitly approved reinstalling **only this clone** from the cached Sequoia 15.6.1 IPSW. A normal shutdown request was ignored, then this approved clone was force-stopped. UTM 5.0.8 clears the remembered installer after successful installation/cloning, and its update API ignores `macRecoveryIpsw`; this is an in-memory property, not an invented plist setting.
+
+A private, ad-hoc-signed Apple `VZMacOSInstaller` helper (only the Virtualization entitlement) used the same clone's platform data, 128 GiB raw disk and auxiliary storage. Preflight checked UUID/name/backend, stopped state, native configuration validity, cached IPSW size, contained paths and independent file inodes. Scoped logs pinpointed a preflight stall at config reading to native SystemPolicyAppData prompting for iTerm. The user resolved native consent; no TCC/SIP policy was changed programmatically.
+
+Apple installation reached **100%**, completed in **225 seconds**, stopped natively and exited **0** (`native-reinstall-result.json`, `native-install-exit.json`). Only then was the test VM started in UTM for **Setup Assistant**. The baseline remains stopped and 64 GiB. Host free space is approximately **60 GiB**. No dotfiles bootstrap has run. Post-install guest filesystem capacity remains unverified until account setup/Remote Login; re-establish SSH credentials/host-key identity after reinstall rather than blindly reusing pre-install keys. No host home/credentials are shared.
+
+Private installer, source-reference, consent, progress and CI evidence: `~/Library/Caches/dotfiles-vm/m07-published-bootstrap/`.
 
 ## Fresh guest acceptance plan
 
@@ -49,3 +61,5 @@ An older full Bundle run exceeded the 64 GiB guest's space guard during staging.
 - [GitHub Get a commit: SHA-only media type and public access](https://docs.github.com/en/rest/commits/commits#get-a-commit).
 - [Git clone](https://git-scm.com/docs/git-clone), [fetch](https://git-scm.com/docs/git-fetch), [checkout](https://git-scm.com/docs/git-checkout), [status](https://git-scm.com/docs/git-status).
 - [UTM testing and preserved baseline](utm-bootstrap-testing.md).
+- [Apple: installing macOS in a VM](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine) and [VZMacOSInstaller](https://developer.apple.com/documentation/virtualization/vzmacosinstaller).
+- [UTM 5.0.8 install implementation](https://github.com/utmapp/UTM/blob/v5.0.8/Scripting/UTMScriptingVirtualMachineImpl.swift) and [non-persisted IPSW reference](https://github.com/utmapp/UTM/blob/v5.0.8/Configuration/UTMAppleConfigurationBoot.swift).
