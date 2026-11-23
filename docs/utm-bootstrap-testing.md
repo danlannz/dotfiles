@@ -4,14 +4,32 @@
 
 - Host: Apple Silicon, macOS 15.7.9; UTM 5.0.8.
 - Guest target: Sequoia 15.6.1 (24G90), using Apple's available Sequoia restore IPSW. This is not the host's exact patch level or the latest macOS release.
-- Baseline name: `dotfiles-sequoia-baseline`.
-- Apple Virtualization backend, 4 vCPUs, 8 GiB RAM, 64 GiB sparse virtual disk, NAT networking.
+- Protected stopped baseline: `dotfiles-sequoia-baseline-128`; the old baseline is retired.
+- Apple Virtualization backend, 4 vCPUs, 8 GiB RAM, **128 GiB sparse virtual disk from creation**, NAT networking.
 - No shared host directories or credentials. Disable clipboard sharing and unnecessary microphone/audio devices before the first guest boot.
 - VM files and installers stay outside this repository. The restore download is cached under `~/Library/Caches/dotfiles-vm/`.
 
-The 64 GiB guest is for bootstrap/provisioning smoke tests. It is not a promise that every historical application in the current Brewfile, notably Xcode and specialised SDKs, will fit. Review package scope or provision a larger test disk before attempting the entire application collection.
+The guest is for bootstrap/provisioning smoke tests. Neither its 128 GiB virtual capacity nor a clean baseline guarantees enough physical host space for every application, staging/cache copy or retained clone. Review scope and monitor both filesystems before a full run.
 
-## Current test status
+## Current protected baseline
+
+The user removed all previously registered VMs after host space dropped below 1 GiB. Both the old 64 GiB baseline (`D951A492-967F-4FB6-A6DA-0C831D2B4759`) and failed M07 test (`F4AFC941-5274-48EF-A645-8DB49A1E626D`) are gone; their transports are retired. Cached IPSW and private evidence remain. Empty inventory and approximately **101 GiB free** were verified before rebuilding.
+
+**Ready, protected and stopped:** **dotfiles-sequoia-baseline-128**, UUID **5861AEF3-971E-47B3-B8CE-83A7605658E9**, MAC **02:12:80:ba:5e:01**. Native creation specified **131072 MiB from the outset**, with verified raw size **137438953472 bytes**. The private installer timed out before writes; the user completed native UTM GUI installation and Setup Assistant/Remote Login.
+
+Authenticated read-only preflight verified Sequoia **15.6.1 (24G90)**, local admin/console user **bootstrap**, a **131.5 GB APFS container /103 GiB available**, and absent Homebrew, CLT, dotfiles, Oh My Zsh and mise installs. No bootstrap/provisioning ran on this baseline. Virtual power-button requests did not complete; a tightly scoped native authenticated guest shutdown stopped it normally (no force-stop).
+
+While stopped, native plist editing disabled **audio, microphone and clipboard sharing**, verified no directory shares, preserved unrelated opaque configuration and file mode, backed up the prior config privately, then reloaded UTM's cached configuration. Protected config SHA-256: **2180390d4cc7348a4e60110295345e2e3a1cea04caa7d88c6eaa9737efbaeda5**. A later restart was caught by the clone guard; it was shut down again before copying. Keep its display closed/powered off and never run experiments on it.
+
+One stopped disposable clone exists: **dotfiles-askpass-test**, UUID **C7170BD7-1809-4599-81A2-CF836E529645**, MAC **02:c7:17:0b:d7:02**, same 128 GiB raw capacity. Baseline config hash was unchanged across cloning/configuring the test copy. Use only this clone for the memory-backed `SUDO_ASKPASS` prototype. Baseline native isolation is verified; a redundant per-key `plutil` recheck encountered AppData denial, so do not bypass privacy policy or confuse that extra check with undoing the earlier verified configuration.
+
+Private current evidence/role-guarded read-only transport: `~/Library/Caches/dotfiles-vm/baseline-128/`. Native snapshot support is unavailable as explained below; protection here means a designated stopped clean baseline, not an immutable filesystem flag.
+
+**Snapshot limitation:** inspected installed-version UTM 5.0.8 source gates Apple-backend snapshots on **macOS 27**; the host is **15.7.9**. Do not promise native snapshot/reset support here. Use a stopped clean baseline and one disposable clone, preserving evidence outside the guest before an approved reset. [Exact availability gate](https://github.com/utmapp/UTM/blob/v5.0.8/Services/UTMSnapshotService.swift#L41-L52).
+
+A 128 GiB guest disk is sparse, not a promise of sufficient host capacity. Monitor actual host free space throughout tests and while VMs remain running; guest deletion/cache cleanup need not immediately return allocated raw-image blocks to the host. Avoid retaining multiple grown clones or assuming snapshots reclaim their changed blocks.
+
+## Historical test status
 
 On 2026-11-02, the Sequoia IPSW was downloaded and matched the recorded size and SHA-1. UTM created `dotfiles-sequoia-baseline` (UUID `D951A492-967F-4FB6-A6DA-0C831D2B4759`), completed installation (`query install`: `installing=false`, `progress=1.0`), and started the guest. Its configuration has no host directory shares; clipboard, microphone, and audio sharing are disabled.
 
@@ -29,7 +47,7 @@ Full end-to-end bootstrap has **not** passed: separate full reruns encountered H
 
 ## Storage and cleanup
 
-**Latest cleanup:** after explicit approval, native UTM deletion removed the stopped `dotfiles-bootstrap-arm64-fix` (`4065E9DB-3A6F-4625-8D8D-199238CC1C59`), `dotfiles-sequoia-fresh-default` (`3AD6EBF5-8D76-490C-864D-1AD33FD87AD3`) and `dotfiles-desktop-fresh` (`0650CBAE-667D-470A-A260-12456F57743D`) clones. Only stopped baseline `D951A492-967F-4FB6-A6DA-0C831D2B4759` remains registered; its config SHA-256 is unchanged (`500374e95f180f48f0f6ab296d5c6330a67f1753128c1d7ffb9b592042d145d7`). No snapshots were listed. The cached IPSW and host-side test evidence were retained. Host free space increased from about **14 GiB to 86 GiB**, not the sum of clone `du` sizes, due to APFS sharing. Installed apps/guest permissions/local state in those clones are gone; earlier test results are historical. Do not reuse their SSH transports: new tests require a new clone UUID/MAC and guarded transport. No new VM was created or started during cleanup.
+**Earlier cleanup (superseded by the baseline replacement above):** after explicit approval, native UTM deletion removed the stopped `dotfiles-bootstrap-arm64-fix` (`4065E9DB-3A6F-4625-8D8D-199238CC1C59`), `dotfiles-sequoia-fresh-default` (`3AD6EBF5-8D76-490C-864D-1AD33FD87AD3`) and `dotfiles-desktop-fresh` (`0650CBAE-667D-470A-A260-12456F57743D`) clones. Only stopped baseline `D951A492-967F-4FB6-A6DA-0C831D2B4759` remains registered; its config SHA-256 is unchanged (`500374e95f180f48f0f6ab296d5c6330a67f1753128c1d7ffb9b592042d145d7`). No snapshots were listed. The cached IPSW and host-side test evidence were retained. Host free space increased from about **14 GiB to 86 GiB**, not the sum of clone `du` sizes, due to APFS sharing. Installed apps/guest permissions/local state in those clones are gone; earlier test results are historical. Do not reuse their SSH transports: new tests require a new clone UUID/MAC and guarded transport. No new VM was created or started during cleanup.
 
 These test instances are VM clones, not lightweight Git branches. Their sparse disks grow as data is written; a 64 GiB virtual capacity is not an immediate 64 GiB allocation. APFS may share unchanged clone extents, so `du` totals can count shared data repeatedly and are not a guarantee of space reclaimed by deletion. Actual behaviour also depends on the clone/copy mechanism.
 
@@ -53,11 +71,11 @@ UTM's unattended macOS account-provisioning flags require macOS 27+ on both host
 
 After guest setup, enable Remote Login if remote execution is wanted. On Sequoia this may require using the guest's System Settings, not only a terminal command. Keep this test account isolated from real credentials.
 
-Shut down the guest normally, then clone the baseline:
+After the **new baseline is verified ready**, shut it down normally, then clone it:
 
 ```sh
 utmctl list
-utmctl clone dotfiles-sequoia-baseline --name dotfiles-bootstrap-test
+utmctl clone dotfiles-sequoia-baseline-128 --name dotfiles-bootstrap-test
 utmctl start dotfiles-bootstrap-test
 ```
 
