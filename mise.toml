@@ -15,6 +15,9 @@ run = [
   'ruby -c .Brewfile',
   'ruby -c Brewfile.app-store',
   'ruby -c Brewfile.desktop',
+  '/usr/bin/ruby --disable-gems -c script/memory-askpass.rb',
+  'bash -n tests/fixtures/memory-askpass-native.sh',
+  'shellcheck --severity=error tests/fixtures/memory-askpass-native.sh',
   'shellcheck --severity=error bootstrap.sh script/setup script/after-setup script/setup-app-store script/setup-desktop script/setup-git-fuzzy .macos .path .functions .alias .yabairc',
   'git diff --check',
 ]

@@ -30,6 +30,8 @@ beforeEach(() => {
   git(['config', '--global', `url.file://${origin}.insteadOf`, 'https://github.com/danlannz/dotfiles']);
   git(['init', '-b', 'master'], origin);
   copyFileSync(source, join(origin, 'bootstrap.sh')); copyFileSync(source, downloaded);
+  mkdirSync(join(origin, 'script'));
+  copyFileSync(fileURLToPath(new URL('../script/memory-askpass.rb', import.meta.url)), join(origin, 'script/memory-askpass.rb'));
   writeFileSync(join(origin, 'selected.txt'), 'master\n');
   git(['add', '.'], origin); git(['commit', '-m', 'baseline'], origin); master = git(['rev-parse', 'HEAD'], origin);
   git(['switch', '-c', 'candidate'], origin); writeFileSync(join(origin, 'selected.txt'), 'candidate\n');
@@ -57,8 +59,8 @@ export -f '[' groups uname sudo caffeinate fdesetup socketfilterfw softwareupdat
   }
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-function run(extra: Record<string, string> = {}, script = downloaded) {
-  return Bun.spawnSync(['/bin/bash', script], { cwd: root,
+function run(extra: Record<string, string> = {}, script = downloaded, args: string[] = []) {
+  return Bun.spawnSync(['/bin/bash', script, ...args], { cwd: root,
     env: environment({ BASH_ENV: join(root, 'boundaries.sh'), DOTFILES_REVISION: revision, ...extra }), stdout: 'pipe', stderr: 'pipe' });
 }
 
@@ -115,6 +117,21 @@ test('downloaded script bytes must match the selected clean checkout before depl
   expect(result.exitCode).toBe(1);
   expect(result.stderr.toString()).toContain('does not match');
   expect(readFileSync(join(root, 'trace'), 'utf8')).not.toContain('brew install mise');
+});
+
+test.each([false, true])('pinned memory-authorization code is byte-checked before deployment (mismatch=%s)', mismatch => {
+  const helper = join(root, 'fixture-askpass');
+  const code = join(root, 'downloaded-memory.rb');
+  writeFileSync(helper, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  copyFileSync(join(origin, 'script/memory-askpass.rb'), code);
+  if (mismatch) writeFileSync(code, readFileSync(code, 'utf8') + '\n# altered resource\n');
+  const result = run({ CI: '', DOTFILES_MEMORY_ASKPASS_ACTIVE: '1', DOTFILES_MEMORY_ASKPASS_SOURCE: code, SUDO_ASKPASS: helper }, downloaded, ['--memory-askpass']);
+  expect(result.exitCode, result.stderr.toString()).toBe(mismatch ? 1 : 77);
+  if (mismatch) {
+    expect(result.stderr.toString()).toContain('authorization code does not match');
+    expect(readFileSync(join(root, 'trace'), 'utf8')).not.toContain('brew install mise');
+  }
+  expect(git(['rev-parse', 'HEAD'], join(home, '.dotfiles'))).toBe(revision);
 });
 
 test.each(['short', '-option', 'A'.repeat(40), 'a'.repeat(39) + ';'])('invalid revision fails before authorization: %s', value => {

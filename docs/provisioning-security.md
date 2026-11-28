@@ -8,11 +8,15 @@ The first published non-CI fresh run at `cd59c28` found a vendor-composition lim
 
 A native one-second probe confirmed valid authorization before the official helper and invalid authorization immediately afterwards. See [published-bootstrap evidence and pending hand-off decision](published-bootstrap.md#first-published-attempt-native-authorization-hand-off-blocked). Do not bypass the vendor check or weaken sudo policy to claim unattended success; additional native authorization may be necessary. The earlier 75-second fixture covered controlled package boundaries, not this Homebrew behavior.
 
-## Memory-backed askpass feasibility (not yet integrated)
+## Explicit memory-backed authorization (integrated locally, not published acceptance)
+
+The reviewed [opt-in `--memory-askpass` implementation](memory-askpass.md) now exists on this branch. Default behavior below is unchanged. The mode uses a foreground, run-scoped controller with a maximum two-hour disclosure/lease; native calls reauthorize through `sudo --askpass` instead of a competing cache refresher. SHA-pinned helper delivery is checked against the selected checkout before deployment. CI/headless/action-mode guards, public-CLI host-safe tests and native controlled integration passed; no whole package run, publication/hosted CI or host rollout is implied. Review the linked retention/trust, hard-kill and native-policy limits before opting in.
+
+## Earlier memory-backed askpass feasibility
 
 A [native throwaway prototype](memory-askpass-prototype.md) passed **11 checks** in the disposable clone: one password entry authorized native sudo, the exact official Homebrew helper revoked the ticket, and native `sudo -A` reauthorized without another entry. Native caller-tree/peer checks, failure/signals, a real 120-second lease, inherited-helper preservation and forced-kill limits were exercised without installing CLT/Homebrew or changing sudo policy.
 
-The code is captured only on local throwaway branch `prototype/memory-askpass` (`51c7d9b`), not wired into bootstrap. Retaining a credential in memory changes the authorization contract: while active, `sudo -k` alone no longer ends the ability to reauthorize. Any production integration needs explicit opt-in/retention disclosure, source pinning, security/lifecycle review and fresh whole-bootstrap acceptance. SIGKILL cleanup, native policy/session caches and secure memory erasure remain qualified limits; do not silently replace the default below or describe this as the published bootstrap fix.
+That earlier code is captured on local throwaway branch `prototype/memory-askpass` (`51c7d9b`); it is historical primary evidence, not the hardened integrated implementation. Retaining a credential in memory changes the authorization contract: while active, `sudo -k` alone no longer ends the ability to reauthorize. Any production integration needs explicit opt-in/retention disclosure, source pinning, security/lifecycle review and fresh whole-bootstrap acceptance. SIGKILL cleanup, native policy/session caches and secure memory erasure remain qualified limits; do not silently replace the default below or describe this as the published bootstrap fix.
 
 ## Bootstrap-owned native sudo authorization
 

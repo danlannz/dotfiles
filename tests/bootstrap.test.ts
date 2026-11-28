@@ -31,6 +31,7 @@ function sudo() {
     *' softwareupdate --install --all '*) return "$UPDATE_INSTALL_STATUS" ;;
     *' softwareupdate -i '*) touch "$CLT_MARKER" ;;
     *' --validate '*)
+      if builtin [ "$MEMORY_AUTH_MODEL" = 1 ] && builtin [ "$*" = '--askpass --validate' ]; then touch "$AUTH_MARKER"; return 0; fi
       if builtin [ "$AUTH_MODEL" = 1 ]; then
         case " $* " in
           *' --non-interactive '*)
@@ -90,11 +91,17 @@ function curl() {
     esac
     builtin [ "$SOURCE_DOWNLOAD_STATUS" = 0 ] || return "$SOURCE_DOWNLOAD_STATUS"
   fi
-  local output=''
+  local output='' request="$*"
   while builtin [ "$#" -gt 0 ]; do
     case "$1" in -o|--output) output="$2"; shift ;; esac
     shift
   done
+  case "$request" in
+    */script/memory-askpass.rb*)
+      builtin [ "$AUTH_CODE_DOWNLOAD_STATUS" = 0 ] || return "$AUTH_CODE_DOWNLOAD_STATUS"
+      printf 'warn "fixture authorization code ran"\nexit 77\n' > "$output"
+      return ;;
+  esac
   if builtin [ "$ENTRYPOINT" = documented ]; then
     if builtin [ -n "$output" ]; then
       if builtin [ "$LEGACY_SOURCE" = 1 ]; then printf '#!/bin/bash\necho legacy\n' > "$output"; else /bin/cat "$BOOTSTRAP_SCRIPT" > "$output"; fi
@@ -110,6 +117,7 @@ function brew() {
     --prefix) builtin [ -n "$EXISTING_BREW" ] && printf '%s\n' "$(dirname "$(dirname "$EXISTING_BREW")")" ;;
     --repository) return 1 ;;
     update)
+      if builtin [ "$REVOKE_AT_UPDATE" = 1 ]; then /bin/rm -f "$AUTH_MARKER"; printf 'vendor revoked ticket\n' >> "$TRACE"; fi
       printf 'checkpoint prefix=%s path=%s\n' "$HOMEBREW_PREFIX" "$PATH" >> "$TRACE"
       if builtin [ "$HOLD_UPDATE" = 1 ]; then
         touch "$HOLD_MARKER"
@@ -560,6 +568,62 @@ test('an explicitly requested App Store failure is reported rather than claiming
   const result = run({ ...completeProvisioning, APP_STORE_CHECK_STATUS: '1', APP_STORE_INSTALL_STATUS: '9' }, ['--app-store']);
   expect(result.exitCode).toBe(9);
   expect(result.stdout.toString()).not.toContain("You're good to go");
+});
+
+test('memory-backed authorization is an explicit non-CI bootstrap-only opt-in', () => {
+  const ci = run({}, ['--memory-askpass']);
+  expect(ci.exitCode).toBe(2);
+  expect(ci.stderr.toString()).toContain('Memory-backed authorization is not allowed in CI');
+  expect(ci.trace).toBe('');
+  const action = run({ CI: '' }, ['--memory-askpass', '--security-check']);
+  expect(action.exitCode).toBe(2);
+  expect(action.stderr.toString()).toContain('only for development bootstrap');
+  expect(action.trace).toBe('');
+});
+
+test('explicit memory-provider handoff reauthorizes after vendor revocation without changing the default', () => {
+  const helper = join(directory, 'caller-helper');
+  const code = join(directory, 'caller-source.rb');
+  writeFileSync(helper, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  writeFileSync(code, '# fixture OS credential-provider adapter\n');
+  const result = run({ ...completeProvisioning, CI: '', AUTH_MODEL: '1', MEMORY_AUTH_MODEL: '1', REVOKE_AT_UPDATE: '1',
+    DOTFILES_MEMORY_ASKPASS_ACTIVE: '1', DOTFILES_MEMORY_ASKPASS_SOURCE: code, SUDO_ASKPASS: helper }, ['--memory-askpass']);
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  expect(result.trace).toContain('vendor revoked ticket');
+  expect(result.trace).toContain('sudo --askpass --validate');
+  expect(result.trace).not.toContain('sudo --non-interactive --validate');
+  expect(readFileSync(helper, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+  expect(readFileSync(code, 'utf8')).toBe('# fixture OS credential-provider adapter\n');
+  const normal = run({ ...completeProvisioning, DOTFILES_MEMORY_ASKPASS_ACTIVE: '1' });
+  expect(normal.exitCode).toBe(0);
+  expect(normal.trace).toContain('sudo --non-interactive --validate');
+});
+
+test.each([0, 22])('pinned authorization code delivery/cleanup preserves child or download status (%i)', async downloadStatus => {
+  let output = '';
+  const sha = 'abcdef0123456789abcdef0123456789abcdef01';
+  const child = Bun.spawn(['/bin/bash', '-c', boundaries, 'fixture', '--memory-askpass'], {
+    cwd: directory, env: environment({ CI: '', DOTFILES_REVISION: sha, AUTH_CODE_DOWNLOAD_STATUS: String(downloadStatus) }),
+    terminal: { cols: 100, rows: 25, data(_, bytes) { output += Buffer.from(bytes).toString(); } },
+  });
+  const timer = setTimeout(() => child.kill(), 5000);
+  try {
+    expect(await child.exited, output).toBe(downloadStatus || 77);
+    const trace = readFileSync(join(directory, 'trace'), 'utf8');
+    expect(trace).toContain(`/${sha}/script/memory-askpass.rb`);
+    expect(trace).not.toContain('sudo ');
+    expect(trace).not.toContain('brew ');
+    expect(readdirSync(join(directory, 'tmp'))).toEqual([]);
+    if (!downloadStatus) expect(output).toContain('fixture authorization code ran');
+  } finally { clearTimeout(timer); child.kill(); await child.exited; child.terminal!.close(); }
+});
+
+test('memory opt-in without a terminal or with an invalid handoff never authorizes', () => {
+  for (const extra of [{ CI: '' }, { CI: '', DOTFILES_MEMORY_ASKPASS_ACTIVE: '1' }]) {
+    const result = run(extra, ['--memory-askpass']);
+    expect(result.exitCode).toBe(2);
+    expect(result.trace).toBe('');
+  }
 });
 
 test('unknown bootstrap options fail before privileged or package commands', () => {

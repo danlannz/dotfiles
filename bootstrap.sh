@@ -2,22 +2,28 @@
 # Supports DOTFILES_REVISION pinning.
 
 # based on this https://github.com/mikemcquaid/strap
-#/ Usage: bootstrap.sh [--debug] [--app-store | --security-check | --security-apply | --macos-updates]
+#/ Usage: bootstrap.sh [--debug] [--memory-askpass] [--app-store | --security-check | --security-apply | --macos-updates]
 #/ Install development dependencies on macOS.
 set -e
 
 INSTALL_APP_STORE=""
+MEMORY_ASKPASS=""
 MODE="bootstrap"
 for argument in "$@"; do
   case "$argument" in
     --debug) DEBUG="1" ;;
+    --memory-askpass) MEMORY_ASKPASS="1" ;;
     --app-store) INSTALL_APP_STORE="1" ;;
     --security-check|--security-apply|--macos-updates)
       [ "$MODE" = bootstrap ] || { echo "Choose only one action mode." >&2; exit 2; }
       MODE="${argument#--}" ;;
-    *) echo "Unknown option: $argument. Usage: $0 [--debug] [--app-store | --security-check | --security-apply | --macos-updates]" >&2; exit 2 ;;
+    *) echo "Unknown option: $argument. Usage: $0 [--debug] [--memory-askpass] [--app-store | --security-check | --security-apply | --macos-updates]" >&2; exit 2 ;;
   esac
 done
+if [ -n "$MEMORY_ASKPASS" ]; then
+  [ "$MODE" = bootstrap ] || { echo 'Memory-backed authorization is only for development bootstrap.' >&2; exit 2; }
+  [ -z "$CI" ] || { echo 'Memory-backed authorization is not allowed in CI.' >&2; exit 2; }
+fi
 if [ "$MODE" != bootstrap ]; then
   [ -z "$INSTALL_APP_STORE" ] || { echo "Action modes cannot be combined with --app-store." >&2; exit 2; }
   if [ "$MODE" != security-check ] && [ -n "$CI" ]; then
@@ -37,6 +43,51 @@ if [ "$MODE" = bootstrap ] && [ -z "$DOTFILES_REVISION" ] && ! [ "$0" -ef "$HOME
   echo 'Use the documented revision-pinned download command, or explicitly run ~/.dotfiles/bootstrap.sh locally.' >&2
   exit 2
 fi
+# The opt-in launcher owns only a SHA-pinned code download, never a password file.
+# Keep this outside normal provisioning/cleanup: its Ruby child owns authorization.
+if [ -n "$MEMORY_ASKPASS" ] && [ "${DOTFILES_MEMORY_ASKPASS_ACTIVE:-}" != 1 ]; then
+  [ -t 0 ] || { echo 'Memory-backed authorization requires a foreground terminal.' >&2; exit 2; }
+  [ "$USER" != root ] && [ "$(/usr/bin/uname -s)" = Darwin ] || { echo 'Memory-backed authorization requires a non-root macOS user.' >&2; exit 2; }
+  MEMORY_CODE_DIRECTORY=""
+  MEMORY_SUPERVISOR_PID=""
+  memory_launcher_cleanup() {
+    local result=$?
+    trap - EXIT INT TERM HUP
+    set +e
+    if [ -n "$MEMORY_SUPERVISOR_PID" ]; then
+      kill -TERM "$MEMORY_SUPERVISOR_PID" 2>/dev/null
+      wait "$MEMORY_SUPERVISOR_PID" 2>/dev/null
+    fi
+    if [ -n "$MEMORY_CODE_DIRECTORY" ]; then
+      /bin/rm -f "$MEMORY_CODE_DIRECTORY/memory-askpass.rb"
+      /bin/rmdir "$MEMORY_CODE_DIRECTORY" || result=1
+    fi
+    exit "$result"
+  }
+  trap memory_launcher_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  if [ -n "$DOTFILES_REVISION" ]; then
+    MEMORY_CODE_DIRECTORY="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-auth-code.XXXXXX")"
+    MEMORY_CODE="$MEMORY_CODE_DIRECTORY/memory-askpass.rb"
+    curl -fsSL --retry 2 --max-time 60 --proto '=https' --proto-redir '=https' \
+      "https://raw.githubusercontent.com/danlannz/dotfiles/$DOTFILES_REVISION/script/memory-askpass.rb" --output "$MEMORY_CODE"
+  else
+    MEMORY_CODE="$HOME/.dotfiles/script/memory-askpass.rb"
+  fi
+  [ -f "$MEMORY_CODE" ] && [ ! -L "$MEMORY_CODE" ] || { echo 'Missing regular memory-askpass source; nothing was authorized.' >&2; exit 1; }
+  /usr/bin/env -u RUBYOPT -u RUBYLIB /usr/bin/ruby --disable-gems "$MEMORY_CODE" -- /bin/bash "$0" "$@" <&0 &
+  MEMORY_SUPERVISOR_PID=$!
+  memory_result=0
+  wait "$MEMORY_SUPERVISOR_PID" || memory_result=$?
+  MEMORY_SUPERVISOR_PID=""
+  exit "$memory_result"
+fi
+if [ -n "$MEMORY_ASKPASS" ]; then
+  [ -x "${SUDO_ASKPASS:-}" ] && [ -f "${DOTFILES_MEMORY_ASKPASS_SOURCE:-}" ] || { echo 'Memory-backed authorization provider is unavailable.' >&2; exit 2; }
+fi
+
 [[ -o xtrace ]] && DEBUG="1"
 SUCCESS=""
 HOMEBREW_INSTALLER=""
@@ -46,7 +97,9 @@ SUDO_AUTH_STARTED=""
 SUDO_KEEPALIVE_PID=""
 ATTENTION_ONLY=""
 
-sudo_run() { sudo --non-interactive "$@"; }
+sudo_run() {
+  if [ -n "$MEMORY_ASKPASS" ]; then sudo --askpass "$@"; else sudo --non-interactive "$@"; fi
+}
 
 cleanup() {
   local result=$?
@@ -117,7 +170,10 @@ reset_debug() {
 # Headless callers must supply an existing authorization or their own askpass.
 sudo_init() {
   SUDO_AUTH_STARTED="1"
-  if [ -n "$INTERACTIVE" ]; then
+  if [ -n "$MEMORY_ASKPASS" ]; then
+    sudo --reset-timestamp
+    sudo --askpass --validate || abort "Could not obtain memory-backed sudo authorization."
+  elif [ -n "$INTERACTIVE" ]; then
     sudo --reset-timestamp
     sudo --validate || abort "Could not obtain initial sudo authorization."
   elif [ -n "$SUDO_ASKPASS" ]; then
@@ -128,10 +184,16 @@ sudo_init() {
 }
 
 sudo_refresh() {
-  sudo --non-interactive --validate || abort "Lost sudo authorization; rerun bootstrap from a terminal."
+  if [ -n "$MEMORY_ASKPASS" ]; then
+    sudo --askpass --validate || abort "Memory-backed authorization ended; stop and rerun deliberately."
+  else
+    sudo --non-interactive --validate || abort "Lost sudo authorization; rerun bootstrap from a terminal."
+  fi
 }
 
 start_sudo_keepalive() {
+  # The explicit provider reauthorizes on demand; do not maintain a competing cache worker.
+  [ -z "$MEMORY_ASKPASS" ] || return 0
   # Without a terminal, sudo may scope tickets by parent PID instead. Refresh
   # those in foreground checkpoints, not from a different background parent.
   [ -n "$INTERACTIVE" ] || return 0
@@ -421,6 +483,9 @@ verify_dotfiles_revision() {
   dirty=$(git -C "$HOME/.dotfiles" status --porcelain=v1 --untracked-files=all) || abort 'Dotfiles working-tree status could not be verified.'
   [ -z "$dirty" ] || abort 'Dotfiles has local changes/untracked files; preserve/review them before retrying.'
   cmp -s "$0" "$HOME/.dotfiles/bootstrap.sh" || abort 'Downloaded bootstrap does not match the selected checkout.'
+  if [ -n "$MEMORY_ASKPASS" ]; then
+    cmp -s "$DOTFILES_MEMORY_ASKPASS_SOURCE" "$HOME/.dotfiles/script/memory-askpass.rb" || abort 'Downloaded authorization code does not match the selected checkout.'
+  fi
 }
 
 # Setup dotfiles

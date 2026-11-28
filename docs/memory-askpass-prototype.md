@@ -1,6 +1,8 @@
 # Memory-backed askpass: native feasibility result
 
-**Feasible, not integrated.** A disposable Sequoia 15.6.1 ARM64 guest accepted one password entry, authorized native sudo, ran the exact Homebrew 7.0.15 cache-revocation helper, then reauthorized through standard `SUDO_ASKPASS`/`sudo -A` without another entry. No vendor capability checks were spoofed and no sudo policy was weakened.
+**Historical feasibility result.** A later [reviewed explicit opt-in implementation](memory-askpass.md) now exists locally; the throwaway code/evidence below remains separate from that integration and from full-bootstrap acceptance.
+
+**At this prototype checkpoint: feasible, not integrated.** A disposable Sequoia 15.6.1 ARM64 guest accepted one password entry, authorized native sudo, ran the exact Homebrew 7.0.15 cache-revocation helper, then reauthorized through standard `SUDO_ASKPASS`/`sudo -A` without another entry. No vendor capability checks were spoofed and no sudo policy was weakened.
 
 The existing bootstrap still uses M11's native cache-only terminal path; its whole-bootstrap vendor-composition limit remains open. This result is not untouched published-bootstrap acceptance.
 
