@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const text = readFileSync(new URL('../.Brewfile', import.meta.url), 'utf8');
 const storeText = readFileSync(new URL('../Brewfile.app-store', import.meta.url), 'utf8');
@@ -47,6 +48,41 @@ test('reviewed obsolete packages may be removed or annotated, but cannot be acti
     for (const item of declarations.filter(item => item.kind === kind && item.name === name)) {
       expect(item.line).toContain('NOTE:');
     }
+  }
+});
+
+test.each(['absent', 'installed', 'query-error'])('SwiftLint follows full Xcode availability visibly and fails closed on query errors: %s', xcode => {
+  const fixture = String.raw`
+require 'json'
+module OS; def self.mac?; true; end; end
+module Hardware; module CPU; def self.arm?; false; end; end; end
+module MacOS
+  module Xcode
+    def self.installed?
+      raise 'Xcode query failed' if ENV.fetch('FIXTURE_XCODE') == 'query-error'
+      ENV.fetch('FIXTURE_XCODE') == 'installed'
+    end
+  end
+end
+$selected = []
+def brew(name, *); $selected << name; end
+def cask(*); end
+def tap(*); end
+load ARGV.fetch(0)
+puts JSON.generate($selected)
+`;
+  const result = Bun.spawnSync(['/usr/bin/ruby', '--disable-gems', '-e', fixture, fileURLToPath(new URL('../.Brewfile', import.meta.url))], {
+    env: { PATH: '/usr/bin:/bin', FIXTURE_XCODE: xcode }, stdout: 'pipe', stderr: 'pipe',
+  });
+  if (xcode === 'query-error') {
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain('Xcode query failed');
+  } else {
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const selected = JSON.parse(result.stdout.toString());
+    expect(selected.includes('swiftlint')).toBe(xcode === 'installed');
+    expect(result.stderr.toString().includes('SwiftLint deferred')).toBe(xcode === 'absent');
+    expect(selected).toContain('mise');
   }
 });
 

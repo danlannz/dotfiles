@@ -63,7 +63,12 @@ brew "rust"                                                      # Rust compiler
 brew "shellcheck"                                                # Static analysis for shell scripts
 brew "socat"                                                     # Connect and relay between sockets and streams
 brew "ssh-copy-id"                                               # Add an SSH public key to a remote account
-brew "swiftlint"                                                 # Enforce Swift style and conventions
+# The formula requires full Xcode even when a matching bottle exists; CLT is insufficient.
+if OS.mac? && MacOS::Xcode.installed?
+  brew "swiftlint"                                               # Enforce Swift style and conventions (requires full Xcode)
+else
+  warn "SwiftLint deferred: full Xcode is absent. Install/select compatible Xcode manually, then rerun brew bundle --global."
+end
 # brew "tesseract"                                               # Optical character recognition engine
 brew "thefuck"                                                   # Correct mistyped console commands
 brew "tlrc"                                                      # Concise command examples
