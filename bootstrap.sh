@@ -370,17 +370,35 @@ then
   logk
 fi
 
-# Check if the Xcode license is agreed to and agree if not.
+# Query a working compiler, not clang's expected no-input error. Unknown probe
+# failures must never masquerade as an already-accepted license/ready toolchain.
 xcode_license() {
-  if /usr/bin/xcrun clang 2>&1 | grep $Q license; then
-    if [ -n "$INTERACTIVE" ]; then
-      logn "Asking for Xcode license confirmation:"
-      sudo_run xcodebuild -license
-      logk
-    else
-      abort "Run 'sudo xcodebuild -license' to agree to the Xcode license."
-    fi
+  local compiler_output compiler_status
+  if compiler_output=$(LC_ALL=C command /usr/bin/xcrun clang --version 2>&1); then
+    [ -n "$compiler_output" ] || abort "Compiler readiness response was empty; the toolchain is not verified."
+    return 0
+  else
+    compiler_status=$?
   fi
+  case "$compiler_output" in
+    *"license agreement"*|*"xcodebuild -license"*|*"Xcode/iOS license"*)
+      if [ -n "$INTERACTIVE" ]; then
+        logn "Asking for Xcode license confirmation:"
+        # Native interactive review only; never supply an automatic accept flag.
+        sudo_run xcodebuild -license
+        if ! compiler_output=$(LC_ALL=C command /usr/bin/xcrun clang --version 2>&1); then
+          printf '%s\n' "$compiler_output" >&2
+          abort "Compiler readiness is still unavailable after native license review."
+        fi
+        [ -n "$compiler_output" ] || abort "Compiler readiness response was empty after native license review."
+        logk
+      else
+        abort "Run 'sudo xcodebuild -license' to agree to the Xcode license."
+      fi ;;
+    *)
+      printf '%s\n' "$compiler_output" >&2
+      abort "Could not verify compiler readiness (xcrun exit $compiler_status); no license action was requested." ;;
+  esac
 }
 xcode_license
 

@@ -32,6 +32,10 @@ This relies on the machine's existing sudo policy permitting cached credentials;
 
 The maintained Homebrew installer is invoked non-interactively, avoiding its own Return-key confirmation. This is a single **sudo** authentication contract, not a guarantee that Apple/device-owner authorization, Xcode licensing, application installers, account logins or Accessibility consent can all be bypassed. Account/cloud stages remain separate opt-ins; real macOS consent remains manual.
 
+## Compiler readiness and manual license handling
+
+After CLT prerequisites, bootstrap checks `LC_ALL=C xcrun clang --version` and requires a nonempty successful response. Unknown errors stop before Git/Homebrew rather than being interpreted as “no license issue.” Recognized native license diagnostics retain manual terminal review through `xcodebuild -license`; headless callers receive explicit guidance. No automatic accept flag is supplied. A successful license command is not accepted as readiness until the compiler query succeeds again. Synthetic public-CLI tests cover failed/empty queries, headless guidance and failed/empty post-review readiness. Native CLT success was checked to a controlled package boundary; actual full-Xcode license acceptance was not performed.
+
 ## Checks are not actions
 
 Default bootstrap:

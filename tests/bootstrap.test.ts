@@ -30,6 +30,9 @@ function sudo() {
     *' /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on '*) return "$FIREWALL_APPLY_STATUS" ;;
     *' softwareupdate --install --all '*) return "$UPDATE_INSTALL_STATUS" ;;
     *' softwareupdate -i '*) touch "$CLT_MARKER" ;;
+    *' xcodebuild -license '*)
+      builtin [ "$XCODE_LICENSE_STATUS" = 0 ] || return "$XCODE_LICENSE_STATUS"
+      touch "$TMPDIR/license-confirmed" ;;
     *' --validate '*)
       if builtin [ "$MEMORY_AUTH_MODEL" = 1 ] && builtin [ "$*" = '--askpass --validate' ]; then touch "$AUTH_MARKER"; return 0; fi
       if builtin [ "$AUTH_MODEL" = 1 ]; then
@@ -73,6 +76,13 @@ function git() {
   fi
 }
 function command() {
+  if builtin [ "$#" -ge 3 ] && builtin [ "$1 $2 $3" = '/usr/bin/xcrun clang --version' ]; then
+    printf 'compiler readiness queried\n' >> "$TRACE"
+    if builtin [ -f "$TMPDIR/license-confirmed" ]; then
+      printf '%s\n' "$CLANG_AFTER_OUTPUT"; return "$CLANG_AFTER_STATUS"
+    fi
+    printf '%s\n' "$CLANG_QUERY_OUTPUT"; return "$CLANG_QUERY_STATUS"
+  fi
   if builtin [ "$1" = -v ] && builtin [ "$2" = mise ]; then
     builtin [ "$HAVE_MISE" = 1 ] || builtin [ -f "$MISE_MARKER" ]; return
   fi
@@ -170,7 +180,7 @@ afterEach(() => rmSync(directory, { recursive: true, force: true }));
 function environment(overrides: Record<string, string> = {}, entrypoint = 'bash') {
   return {
       HOME: join(directory, 'home'), USER: 'fixture', PATH: `${directory}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, ENTRYPOINT: entrypoint,
-      CI: '1', CLT_PRESENT: '1', CLT_MARKER: join(directory, 'clt-installed'), GIT_CREDENTIAL_MODEL: '0', FILEVAULT_STATUS: 'FileVault is On.', FILEVAULT_EXIT: '0', FIREWALL_STATUS: 'Firewall is enabled. (State = 1)', FIREWALL_EXIT: '0', FIREWALL_APPLY_STATUS: '0', UPDATE_INSTALL_STATUS: '0', UPDATE_STATUS: 'No new software available.', UPDATE_EXIT: '0', SUDO_VALIDATE_STATUS: '0', SUDO_RESET_STATUS: '0', AUTH_MODEL: '0', FAST_CLOCK: '0', HOLD_UPDATE: '0', AUTH_FAIL_DURING_HOLD: '0',
+      CI: '1', CLANG_QUERY_STATUS: '0', CLANG_QUERY_OUTPUT: 'Apple clang fixture', CLANG_AFTER_STATUS: '0', CLANG_AFTER_OUTPUT: 'Apple clang fixture', XCODE_LICENSE_STATUS: '0', CLT_PRESENT: '1', CLT_MARKER: join(directory, 'clt-installed'), GIT_CREDENTIAL_MODEL: '0', FILEVAULT_STATUS: 'FileVault is On.', FILEVAULT_EXIT: '0', FIREWALL_STATUS: 'Firewall is enabled. (State = 1)', FIREWALL_EXIT: '0', FIREWALL_APPLY_STATUS: '0', UPDATE_INSTALL_STATUS: '0', UPDATE_STATUS: 'No new software available.', UPDATE_EXIT: '0', SUDO_VALIDATE_STATUS: '0', SUDO_RESET_STATUS: '0', AUTH_MODEL: '0', FAST_CLOCK: '0', HOLD_UPDATE: '0', AUTH_FAIL_DURING_HOLD: '0',
       AUTH_MARKER: join(directory, 'authorized'), HOLD_MARKER: join(directory, 'held'), RELEASE_MARKER: join(directory, 'release'), REFRESH_MARKER: join(directory, 'refreshed'), TMPDIR: join(directory, 'tmp'), TRACE: join(directory, 'trace'),
       BOOTSTRAP_SCRIPT: join(directory, 'home/.dotfiles/bootstrap.sh'), DOCUMENTED_BOOTSTRAP: documentedCommand,
       RESOLVED_REVISION: '1234567890abcdef1234567890abcdef12345678', RESOLVE_STATUS: '0', SOURCE_DOWNLOAD_STATUS: '0', LEGACY_SOURCE: '0', FAKE_ARCH: 'arm64', EXISTING_BREW: '', HOMEBREW_PREFIX: '',
@@ -624,6 +634,51 @@ test('memory opt-in without a terminal or with an invalid handoff never authoriz
     expect(result.exitCode).toBe(2);
     expect(result.trace).toBe('');
   }
+});
+
+test('unknown compiler-readiness errors stop before Git/package work rather than masquerading as no license issue', () => {
+  const result = run({ CLANG_QUERY_STATUS: '72', CLANG_QUERY_OUTPUT: 'xcrun: error: invalid active developer path' });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('Could not verify compiler readiness');
+  expect(result.trace).not.toContain('git config');
+  expect(result.trace).not.toContain('brew ');
+  expect(result.trace).not.toContain('xcodebuild -license');
+});
+
+test('an empty successful compiler query is not treated as verified readiness', () => {
+  const result = run({ CLANG_QUERY_STATUS: '0', CLANG_QUERY_OUTPUT: '' });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('Compiler readiness response was empty');
+  expect(result.trace).not.toContain('brew ');
+  expect(result.trace).not.toContain('xcodebuild -license');
+});
+
+test('a headless license-required result requests manual action and never accepts a license', () => {
+  const result = run({ CLANG_QUERY_STATUS: '69', CLANG_QUERY_OUTPUT: 'You have not agreed to the Xcode license agreements.' });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("Run 'sudo xcodebuild -license'");
+  expect(result.trace).not.toContain('sudo --non-interactive xcodebuild -license');
+  expect(result.trace).not.toContain('brew ');
+});
+
+test.each([0, 70, 'empty'])('interactive license action must restore compiler readiness (post-status=%s)', async afterStatus => {
+  let output = '';
+  const child = Bun.spawn(['/bin/bash', '-c', boundaries, 'fixture'], {
+    cwd: directory, env: environment({ CLANG_QUERY_STATUS: '69', CLANG_QUERY_OUTPUT: 'You have not agreed to the Xcode license agreements.', CLANG_AFTER_STATUS: afterStatus === 'empty' ? '0' : String(afterStatus), CLANG_AFTER_OUTPUT: afterStatus === 'empty' ? '' : 'Apple clang fixture' }),
+    terminal: { cols: 100, rows: 25, data(_, bytes) { output += Buffer.from(bytes).toString(); } },
+  });
+  const timer = setTimeout(() => child.kill(), 5000);
+  try {
+    expect(await child.exited, output).toBe(afterStatus ? 1 : 77);
+    const trace = readFileSync(join(directory, 'trace'), 'utf8');
+    expect(trace).toContain('sudo --non-interactive xcodebuild -license');
+    expect(trace.split('compiler readiness queried').length - 1).toBe(2);
+    expect(trace).not.toContain('-license accept');
+    if (afterStatus) {
+      expect(output).toContain(afterStatus === 'empty' ? 'Compiler readiness response was empty' : 'Compiler readiness is still unavailable');
+      expect(trace).not.toContain('brew ');
+    }
+  } finally { clearTimeout(timer); child.kill(); await child.exited; child.terminal!.close(); }
 });
 
 test('unknown bootstrap options fail before privileged or package commands', () => {
