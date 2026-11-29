@@ -4,6 +4,8 @@ M11 replaces the old installer's implicit security actions and plaintext-secret 
 
 ## Current native integration limit
 
+**Latest published opt-in run (`af8f03b`):** the exact fresh non-CI bootstrap collected one credential entry and completed native CLT/Homebrew/source deployment plus 185 formulae/dependencies and 34 casks without the former repeat-password block. It still exited **1** after **999 seconds** because SwiftLint requires full Xcode; post-install hooks and whole-bootstrap acceptance remain open. This is native vendor-composition evidence for the explicit memory mode, not a successful full run, default-mode change or automatic Xcode/license consent. See [current VM result](utm-bootstrap-testing.md#current-published-first-run-target).
+
 The first published non-CI fresh run at `cd59c28` found a vendor-composition limit: **Homebrew 7.0.15 explicitly resets sudo timestamps** in its capability check. Bootstrap correctly detects authorization loss, but Brewfile installation can then wait for Homebrew's own separate native password prompt before the queued termination completes. The run failed with exit **143** after a scoped interrupt; it is not a one-prompt whole-bootstrap success.
 
 A native one-second probe confirmed valid authorization before the official helper and invalid authorization immediately afterwards. See [published-bootstrap evidence and pending hand-off decision](published-bootstrap.md#first-published-attempt-native-authorization-hand-off-blocked). Do not bypass the vendor check or weaken sudo policy to claim unattended success; additional native authorization may be necessary. The earlier 75-second fixture covered controlled package boundaries, not this Homebrew behavior.
