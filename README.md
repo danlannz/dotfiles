@@ -91,7 +91,7 @@ Normal bootstrap now seeds **only missing** reviewed Dock, Finder, mouse/repeat 
 
 ### iTerm profile
 
-The maintained font cask is in `.Brewfile`; mise seeds native, editable iTerm JSON without replacing custom files or neighbouring profiles. There is no iCloud dependency or unchecked font download. Newly seeded profiles map Option–Left/Right to shell word navigation; existing editable copies are preserved and need an explicit user edit to adopt those mappings.
+The maintained font cask is in `.Brewfile`; mise seeds native, editable iTerm JSON without replacing custom files or neighbouring profiles. There is no iCloud dependency or unchecked font download. Newly seeded profiles map Option–Left/Right to shell word navigation and Cmd–Backspace to Control–U (line clearing at the default Zsh prompt). Existing editable copies are preserved and need an explicit user edit to adopt those mappings.
 
 On an existing installation, select **Dotfiles** in iTerm Settings and set it as default if desired. Or, with iTerm quit, explicitly run `mise -C ~/.dotfiles run terminal-default` from another terminal. Normal setup never changes an existing default or restarts iTerm. These are deployment commands, not commands to run on the host merely to test the worktree.
 

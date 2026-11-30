@@ -22,11 +22,19 @@ The stable `Guid` identifies this profile; its name can be changed locally. Comm
 
 ## Option–Arrow word navigation
 
-New copies of the template include only two explicit profile mappings: **Option–Left → Send Escape Sequence `b`**, **Option–Right → Send Escape Sequence `f`**. These match iTerm 3.7.7's bundled **Natural Text Editing** preset entries (`f702-0x280000` / `f703-0x280000`, action `10`). They do not change how other Option keys behave or install the entire preset.
+For word navigation, new copies of the template include two explicit profile mappings: **Option–Left → Send Escape Sequence `b`**, **Option–Right → Send Escape Sequence `f`**. These match iTerm 3.7.7's bundled **Natural Text Editing** preset entries (`f702-0x280000` / `f703-0x280000`, action `10`). They do not change how other Option keys behave or install the entire preset.
 
 Zsh's Emacs keymap handles these sequences as backward-word / forward-word; a native guest PTY confirmed the resulting cursor movement/edit. Word boundaries need not exactly match Cocoa text fields. `.inputrc` configures Readline, not Zsh.
 
 **Existing editable profile files are not refreshed.** To adopt the mappings there, use iTerm Settings → Profiles → your profile → Keys → Key Mappings and add the two entries above; enter only `b` / `f`, because the action prepends Escape. No running app is terminated or current profile overwritten. Actual iTerm GUI dispatch and physical keyboard forwarding remain unverified for this change.
+
+## Cmd–Backspace line clearing
+
+New template copies map **Cmd–Backspace (Mac Delete) → Send Hex Codes `0x15`**, i.e. **Control–U**. This matches iTerm **3.7.9**'s bundled `PresetKeyMappings.plist` → **Natural Text Editing**, key `0x7f-0x100000`, action `11`. Only this entry is added; the rest of that preset is not imported.
+
+At the default Zsh Emacs prompt, Control–U is `kill-whole-line`, clearing the current command line. Other shells/editor modes/apps can interpret it differently. This belongs to the iTerm profile, not `.macos` or `.inputrc`; no shell keymap is changed. A real Zsh PTY test sends the configured byte, clears an unsubmitted command and accepts replacement text. Physical Cmd-key dispatch through iTerm/UTM is not claimed by that test.
+
+**Existing editable copies remain untouched.** To enable it in the already-tested VM, use **iTerm Settings → Profiles → Dotfiles → Keys → Key Mappings**, add **Cmd–Backspace**, and select **Send Hex Codes: `0x15`**. Do not replace the complete profile or reset other mappings.
 
 ## Default-selection policy
 

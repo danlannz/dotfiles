@@ -50,7 +50,7 @@ To undo a seeded value, review the logged domain/key and its current value befor
 
 Option–Left/Right is normal word navigation in supported macOS text fields, not a pointer/repeat-rate preference. At a terminal prompt iTerm sends a sequence and the shell editor interprets it.
 
-Newly seeded iTerm profiles now include only the two arrow mappings from iTerm **3.7.7**'s bundled `Resources/PresetKeyMappings.plist` → **Natural Text Editing**: `f702-0x280000` sends Escape-`b`, and `f703-0x280000` sends Escape-`f` (action `10`). Other Option-key behavior is not changed. Existing editable profile copies are preserved, not refreshed from Git; configure those two mappings manually if wanted. See [terminal setup](terminal-setup.md).
+Newly seeded iTerm profiles use the two arrow mappings from iTerm **3.7.7**'s bundled `Resources/PresetKeyMappings.plist` → **Natural Text Editing**: `f702-0x280000` sends Escape-`b`, and `f703-0x280000` sends Escape-`f` (action `10`). Other Option-key behavior is not changed. Existing editable profile copies are preserved, not refreshed from Git; configure those two mappings manually if wanted. The template also maps Cmd–Backspace to Control–U for command-line clearing; this is likewise an iTerm mapping, not a macOS preference. See [terminal setup](terminal-setup.md).
 
 Zsh's Emacs keymap interprets these as backward-word / forward-word. Word boundaries and forward destinations need not exactly match macOS text fields. `.inputrc` belongs to Bash/Readline, not Zsh; existing Control–Arrow bindings are not removed.
 

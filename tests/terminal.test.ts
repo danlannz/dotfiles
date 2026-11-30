@@ -66,12 +66,14 @@ test('the native terminal profile matches the host appearance without exporting 
   expect(JSON.stringify(profile)).not.toContain('/Users/');
 });
 
-test('new iTerm profiles map only Option-Arrow to shell word navigation without changing other Option keys', () => {
+test('new iTerm profiles map word navigation and Cmd-Backspace without changing other Option keys', () => {
   const profile = JSON.parse(readFileSync(profileURL, 'utf8')).Profiles[0];
-  // iTerm 3.7.7's bundled Natural Text Editing preset supplies these exact entries.
+  // Keep a narrow subset of iTerm's bundled Natural Text Editing preset.
   expect(profile['Keyboard Map']).toEqual({
     'f702-0x280000': { Action: 10, Text: 'b' },
     'f703-0x280000': { Action: 10, Text: 'f' },
+    // iTerm 3.7.9's Natural Text Editing preset: Cmd-Delete sends Control-U.
+    '0x7f-0x100000': { Action: 11, Text: '0x15' },
   });
   expect(profile).not.toHaveProperty('Option Key Sends');
   expect(profile).not.toHaveProperty('Right Option Key Sends');
@@ -79,6 +81,33 @@ test('new iTerm profiles map only Option-Arrow to shell word navigation without 
   expect(bindings.exitCode).toBe(0);
   expect(bindings.stdout.toString()).toContain('backward-word');
   expect(bindings.stdout.toString()).toContain('forward-word');
+});
+
+test('Cmd-Backspace profile bytes clear an unsubmitted Zsh command line through a real PTY', async () => {
+  const mapping = JSON.parse(readFileSync(profileURL, 'utf8')).Profiles[0]['Keyboard Map']['0x7f-0x100000'];
+  expect(mapping).toEqual({ Action: 11, Text: '0x15' });
+  const input = Buffer.from(mapping.Text.split(/\s+/).map((hex: string) => Number.parseInt(hex, 16)));
+  const home = mkdtempSync(join(tmpdir(), 'iterm line editing '));
+  let output = '', sent = false;
+  const child = Bun.spawn(['/bin/zsh', '-dfc', 'bindkey -e; line="discard this command"; vared -p "EDIT_READY> " line; print -r -- "ZLE_RESULT=<$line>"'], {
+    env: { HOME: home, ZDOTDIR: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TERM: 'xterm-256color' },
+    terminal: { cols: 100, rows: 25, data(terminal, bytes) {
+      output += Buffer.from(bytes).toString();
+      if (!sent && output.includes('EDIT_READY>')) {
+        sent = true;
+        terminal.write(Buffer.concat([input, Buffer.from('replacement\r')]));
+      }
+    } },
+  });
+  const deadline = setTimeout(() => child.kill(), 5000);
+  try {
+    expect(await child.exited, output).toBe(0);
+    expect(sent).toBe(true);
+    expect(output).toContain('ZLE_RESULT=<replacement>');
+  } finally {
+    clearTimeout(deadline); child.kill(); await child.exited; child.terminal!.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test.skipIf(!nativeMac)('fresh native preferences select the dynamic GUID without creating a conflicting regular profile', () => {

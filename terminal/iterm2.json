@@ -19,7 +19,8 @@
       "Triggers": [],
       "Keyboard Map": {
         "f702-0x280000": { "Action": 10, "Text": "b" },
-        "f703-0x280000": { "Action": 10, "Text": "f" }
+        "f703-0x280000": { "Action": 10, "Text": "f" },
+        "0x7f-0x100000": { "Action": 11, "Text": "0x15" }
       },
       "Ansi 0 Color": { "Red Component": 0, "Green Component": 0.15575926005840302, "Blue Component": 0.1937013864517212 },
       "Ansi 1 Color": { "Red Component": 0.8192697763442993, "Green Component": 0.10840655118227005, "Blue Component": 0.14145714044570923 },
