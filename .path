@@ -1,9 +1,13 @@
 #!/bin/sh
-export LOCAL_BIN="/usr/local/bin"
-export LOCAL_SBIN="/usr/local/sbin"
+export LOCAL_BIN=/usr/local/bin
+export LOCAL_SBIN=/usr/local/sbin
+export USER_LOCAL_BIN=$HOME/.local/bin
 
 # pnpm
-export PNPM_HOME="/Users/daniel/Library/pnpm"
+export PNPM_HOME=$HOME/Library/pnpm
+
+# bun
+export BUN_HOME=$HOME/.bun/bin
 
 # Vulkan SDK
 export VULKAN_SDK=$HOME/vulkan_sdk/macOS
@@ -32,4 +36,4 @@ export GPG_TTY=$(tty)
 # export POSTGRES_BIN=/usr/local/opt/libpq/bin
 # export COUCHBASE_BIN=/Applications/Couchbase\ Server.app/Contents/Resources/couchbase-core/bin
 
-export PATH=$PATH:$LOCAL_BIN:$VULKAN_SDK_BIN:$ANDROID_TOOLS:$CWD_NODE_MODULES_BIN:$GOPATH:$GIT_FUZZY_BIN:$LOCAL_SBIN:$PNPM_HOME
+export PATH=$PATH:$LOCAL_BIN:$USER_LOCAL_BIN:$VULKAN_SDK_BIN:$ANDROID_TOOLS:$CWD_NODE_MODULES_BIN:$GOPATH:$GIT_FUZZY_BIN:$LOCAL_SBIN:$PNPM_HOME:$BUN_HOME

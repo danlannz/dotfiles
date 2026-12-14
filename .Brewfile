@@ -45,6 +45,7 @@ brew "poppler" # PDF utilities
 brew "postgres" # PostgreSQL database
 brew "pygments" # generic syntax highlighter
 brew "protobuf" # Protocol buffers (Google's data interchange format)
+brew "redis" # Redis in memory database
 brew "ripgrep" # (rg) Search tool like grep and The Silver Searcher
 brew "ruby-build" # install various versions of ruby
 brew "shellcheck" # static analtsis and lint toold for (ba)sh scripts
@@ -55,6 +56,7 @@ brew "tesseract" # OCR engine
 brew "thefuck" # command line typo fixer
 brew "tldr" # simplified and community-driven man pages
 brew "tree" # display directories as trees
+brew "saulpw/vd/visidata" # VisiData terminal data visualiser
 brew "wget" # web get - intenet file retreiver
 brew "xz" # data compressor with high compression ratio
 brew "zsh-completions" # Additional completion definitions for zsh
@@ -79,9 +81,13 @@ cask "iterm2"
 # cask "keepingyouawake"
 # cask "orka"
 cask "ngrok"
+cask "notion"
+cask "notion-calendar"
 cask "plex-media-server"
 cask "postman"
 cask "react-native-debugger"
+cask "redisinsight" # Redis GUI
+cask "raycast" # Spotlight alternative
 # cask "sizeup" # compare with divvy and hyperdock
 cask "sketch"
 cask "skype"
@@ -105,7 +111,7 @@ cask "zoom"
 # mas "1Blocker", id: 1107421413
 # mas "1Password 7", id: 1333542190
 mas "Amphetamine", id: 937984704
-mas "Harvest", id: 506189836
+# mas "Harvest", id: 506189836
 # mas "Pixelmator Pro", id: 1289583905
 mas "Slack", id: 803453959
 # mas "StopTheMadness", id: 1376402589
