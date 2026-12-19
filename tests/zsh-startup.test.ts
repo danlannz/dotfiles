@@ -42,7 +42,7 @@ print -r -- "FRAMEWORK=$OMZ_TEST_LOADED" "THEME=$ZSH_THEME" "PROMPT=$PROMPT" "AC
     expect(result.stdout.toString()).toContain('THEME=agnoster');
     expect(result.stdout.toString()).toContain('PROMPT=$(build_prompt)');
     expect(result.stdout.toString()).toContain('ACTIVATED=yes');
-    expect(result.stdout.toString()).not.toMatch(/PLUGINS=.*\bnvm\b/);
+    expect(result.stdout.toString()).not.toMatch(/PLUGINS=.*\b(?:bundler|npm|nvm|asdf)\b/);
     expect(result.stderr.toString()).not.toContain('Refusing source outside fixture HOME');
   } finally {
     rmSync(home, { recursive: true, force: true });

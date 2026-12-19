@@ -8,6 +8,21 @@ Read-only inventory and proposal, **2026-11-09 UTC**, after `623fdbe`. No instal
 
 **Subsequent optional provisioning:** [Optional tools](optional-tools.md) now implements explicit desktop and pinned git-fuzzy tasks on the isolated branch. Current-tap guest installation/repeat and preserved configuration/service snapshots pass; host legacy services remain untouched. Activation/config compatibility and optional cloud/mobile/MCP selections remain separate.
 
+## Current CLI scope for a new device
+
+The baseline is what the checked-in declarations reproduce, not the union of globals found on existing devices. No additional standalone CLI is required by the current shell, hooks or mise tasks beyond their declared providers. The following decisions supersede the historical proposals below; they do not uninstall anything.
+
+| Consumer | Owner and repeat path |
+| --- | --- |
+| Shell, agent setup and Pi | `mise/config.toml` and its lock own the six defaults. `mise run runtimes` checks executables; `mise run agents` also restores skills and Pi resources. Use bundled npm; do not install the old Node-based Pi package alongside the standalone release. |
+| Claude Code and Expo Orbit | Regular `.Brewfile` casks. Orbit is a GUI application, not a requirement for global Expo or EAS CLIs. |
+| TypeScript, ts-node, Husky, Sass, Expo CLI, Gradle and project package managers | Project manifests, lockfiles and wrappers. Restore with the project's documented commands, not from a copied global directory. No project upgrade or legacy compatibility matrix is implied. |
+| `gf`, Yabai and skhd | `gf` invokes `git fuzzy`; use the optional `git-fuzzy` task for its checkout. `desktop` installs the optional desktop Brewfile without starting services. See [optional tools](optional-tools.md) for repeat and consent boundaries. |
+| DigitalOcean, mobile, coding assistants and MCP | The `doctl` completion plugin does not require the CLI to start the shell. `doctl`, EAS, Cline and Playwright MCP stay opt-in. No default account, server or background process. |
+| Other globals | No baseline consumer identified for dpdm, kanban, ad-hoc global TypeScript or `sxh` (no executable). Preserve existing installs; do not infer a requirement from a transitive binary or stale link. |
+
+Before adding an optional tool, identify the device and consumer, choose one native installer, and verify its executable and interpreter both outside and inside a representative current project. For MCP, also confirm the intended client, launch scope and credential boundary. An `env node` shebang follows the selected Node even if Bun installed the package.
+
 ## Historical recommendation
 
 1. **Keep asdf and its existing installations for now.** Java/Kotlin/Python are selected globally, and Python has application dependencies that an interpreter-only migration would not restore.

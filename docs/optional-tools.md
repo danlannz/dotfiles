@@ -28,6 +28,12 @@ Service start/restart options are explicitly false. The script never invokes eit
 
 Homebrew remains the version owner; this manifest is **not an exact package-version lock**. The tested guest installed Yabai **7.1.25** and skhd **0.3.9**. Future missing installations may resolve newer upstream formula versions. Updating an existing desktop installation and its services is separate reviewed work, not an effect of rerunning this task.
 
+### Desktop configuration references
+
+Keep the live files limited to active settings. In [`.skhdrc`](../.skhdrc), `shift + alt - 0 : yabai -m space --balance` binds a chord to a command. Zero is reserved for rebalance, Option–X mirrors the tree and Option–T toggles only the current window. See the [skhd grammar](https://github.com/asmvik/skhd#configuration) and the [archived grammar and example mappings](https://github.com/danlannz/dotfiles/blob/3f3e75005019301e3408c346c32b900c7b9dc6ee/.skhdrc#L1-L152). The [monocle example](https://github.com/asmvik/yabai/issues/83) is historical, not proof of current query compatibility.
+
+In [`.yabairc`](../.yabairc), a rule such as `yabai -m rule --add app="^Finder$" manage=off` excludes one application from tiling. See the [Yabai configuration guide](https://github.com/asmvik/yabai/wiki/Configuration), [archived settings examples](https://github.com/danlannz/dotfiles/blob/3f3e75005019301e3408c346c32b900c7b9dc6ee/.yabairc) and [original reference](https://github.com/andrewsardone/dotfiles/blob/master/yabai/.yabairc). Old bar, border and scripting-addition snippets are not setup instructions. Yabai 7 has no built-in window border setting. No additional provider, privileged helper or security-policy change is required by this configuration.
+
 ## Git-fuzzy: preserve existing checkout ownership
 
 The `git-fuzzy` task in [`mise.toml`](../mise.toml) is the single exact revision declaration. It passes the reviewed commit to the dedicated installer; the upstream URL is `https://github.com/bigH/git-fuzzy.git`. This checkpoint retains the existing revision rather than upgrading the helper.

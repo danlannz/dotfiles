@@ -55,7 +55,7 @@ ZSH_THEME="agnoster" # "powerlevel9k/powerlevel9k" # "robbyrussell"
 
 # Oh My Zsh owns compinit. Register completion directories before its one pass.
 [[ -d "$HOME/.docker/completions" ]] && fpath=("$HOME/.docker/completions" $fpath)
-plugins=(bundler git node npm macos web-search zsh-dircolors-solarized zsh-syntax-highlighting zsh-autosuggestions fzf doctl)
+plugins=(git node macos web-search zsh-dircolors-solarized zsh-syntax-highlighting zsh-autosuggestions fzf doctl)
 
 source "$ZSH/oh-my-zsh.sh"
 

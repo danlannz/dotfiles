@@ -14,11 +14,21 @@ This runs the regression suite and `lint` from the checkout, independent of the 
 
 Without mise, `bun test` remains the ordinary regression command. It does not download mise or runtimes. Do not install or activate mise on the host solely to test this worktree; host promotion needs separate approval.
 
+## Skills restoration and source cleanliness
+
+`bun test agents/setup.test.ts` exercises the real setup module in temporary homes with only the CLI download boundary replaced. Regressions reproduce native timestamp/hash rewrites and verify unchanged tracked bytes, retained private native metadata on success/failure, repeat/no-download behaviour, caller XDG state, multiple downloads, custom skills and visible failure without resetting another writer's edits. These tests never update the real agent collection.
+
+Separate non-privileged native proof uses pinned `skills@1.7.4` in isolated homes: default CLI writes dirty a linked fixture snapshot, while scoped `XDG_STATE_HOME` preserves it and still installs into the linked collection. Running the actual setup module with real GitHub restoration at immutable upstream ref `a80e4c9d12d607631249d4d7d059f835d4b2f13a` passes first/repeat cases for default and caller-XDG state; all four checks leave their fixture Git checkouts clean, global links survive and metadata modes are `0700`/`0600`. No real-home activation or privileged provisioning occurs. Private proof: `~/Library/Caches/dotfiles-vm/backlog-setup/`.
+
+The preserved resumed-guest four-hash review verifies source Git-tree IDs against captured folders. `domain-modeling` changes only glossary cross-reference formatting guidance; `to-tickets` changes only its optional parent template. `verification-before-completion` and `i-have-adhd` have identical content: their native digests changed from Git-tree SHA-1 to the CLI's SHA-256 folder fallback. No metadata was adopted or guest source reset. This is not upstream hash enforcement, a fresh whole-bootstrap pass, or end-to-end repeat acceptance.
+
 ## Bootstrap entry-point checks
 
 Bootstrap declares `/bin/bash`; the README command resolves/downloads one immutable revision into a private temporary file and invokes Bash on that file with the same SHA. Ref/API/download/legacy failures stop before execution; optional arguments after the final `--` reach bootstrap unchanged. See the [published-source contract](published-bootstrap.md).
 
 Tests execute the actual file without an interpreter override and execute the exact README command with a controlled download. Only OS/package/network boundaries are replaced, with a fail-closed sudo executable if a shell drops the exported mocks. They cover interpreter selection, one-time API resolution, full-SHA bypass, encoded branch names, legacy/malformed/download failures, owned temporary-file cleanup and argument forwarding. Separate real-Git fixtures use private configuration and file-only remotes to verify non-default revision selection, repeat preservation, forks/edits/target conflicts and downloaded-versus-checked-out byte identity. A bare executable invocation with `--unknown` also exits **2** in the disposable macOS guest before privileged work. These checks do **not** validate the feature branch through the remote `master` URL, or rerun privileged provisioning on the host.
+
+The pinned recovery scenario in `tests/bootstrap-source.test.ts` combines real private Git history and the production agent setup module. It interrupts the second of two skill downloads, resumes from the same SHA, repeats with no further downloads and refuses a subsequent manual lock edit. Both successful runs must leave Git clean and preserve a machine-local override. The deployment, packages and skill download commands are fixtures; the test is not an actual provisioned-device rerun.
 
 ## Memory-backed authorization checks
 

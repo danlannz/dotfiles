@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ const documentedCommand = readFileSync(new URL('../README.md', import.meta.url),
 // replaced; no sudo, package manager, installer, or Git mutation can reach the host.
 const boundaries = String.raw`
 function [() {
+  if builtin [ "$2" = '/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress' ]; then return 1; fi
   if builtin [ "$1" = '-f' ] && builtin [ "$2" = '/Library/Developer/CommandLineTools/usr/bin/git' ]; then builtin [ "$CLT_PRESENT" = 1 ] || builtin [ -f "$CLT_MARKER" ]; return; fi
   if builtin [ "$1" = '-x' ] && { builtin [ "$2" = '/opt/homebrew/bin/brew' ] || builtin [ "$2" = '/usr/local/bin/brew' ]; }; then
     builtin [ "$EXISTING_BREW" = "$2" ] || builtin [ -f "$BREW_MARKER" ]; return
@@ -19,8 +20,8 @@ function [() {
   if builtin [ "$1" = '-d' ] && { builtin [ "$2" = '/opt/homebrew' ] || builtin [ "$2" = '/usr/local' ] || builtin [ "$2" = '/usr/local/Homebrew' ]; }; then return 0; fi
   builtin [ "$@"
 }
-function uname() { printf '%s\n' "$FAKE_ARCH"; }
-function groups() { printf 'staff admin\n'; }
+function uname() { printf '%s\n' "$FAKE_ARCH"; return "$ARCH_EXIT"; }
+function groups() { printf 'staff admin\n'; return "$GROUPS_EXIT"; }
 function sudo() {
   printf 'bootstrap interpreter=%s\nsource revision=%s\nsudo %s\n' "$BASH" "$DOTFILES_REVISION" "$*" >> "$TRACE"
   # Native macOS sudo rejects -n combined with standalone -k; -k itself never prompts.
@@ -29,7 +30,7 @@ function sudo() {
     *' --reset-timestamp '*) builtin [ "$SUDO_RESET_STATUS" = 0 ] || return "$SUDO_RESET_STATUS"; /bin/rm -f "$AUTH_MARKER" ;;
     *' /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on '*) return "$FIREWALL_APPLY_STATUS" ;;
     *' softwareupdate --install --all '*) return "$UPDATE_INSTALL_STATUS" ;;
-    *' softwareupdate -i '*) touch "$CLT_MARKER" ;;
+    *' softwareupdate -i '*) builtin [ "$CLT_INSTALL_EXIT" = 0 ] || return "$CLT_INSTALL_EXIT"; touch "$CLT_MARKER" ;;
     *' xcodebuild -license '*)
       builtin [ "$XCODE_LICENSE_STATUS" = 0 ] || return "$XCODE_LICENSE_STATUS"
       touch "$TMPDIR/license-confirmed" ;;
@@ -65,6 +66,10 @@ function mkdir() { printf 'mkdir %s\n' "$*" >> "$TRACE"; }
 function ln() { printf 'ln %s\n' "$*" >> "$TRACE"; }
 function git() {
   printf 'git %s\n' "$*" >> "$TRACE"
+  if builtin [ "$1" = config ] && builtin [ "$2" = --get ]; then
+    if builtin [ "$GIT_READ_EXIT" -gt 1 ]; then echo 'Git read diagnostic' >&2; fi
+    return "$GIT_READ_EXIT"
+  fi
   if builtin [ "$1" = credential-osxkeychain ] && builtin [ "$GIT_CREDENTIAL_MODEL" = 1 ]; then
     if builtin [ "$#" = 1 ]; then printf 'git credential-osxkeychain usage\n'; else /bin/cat >/dev/null; fi
     return 0
@@ -141,6 +146,11 @@ function brew() {
       fi ;;
     bundle)
       if builtin [ "$CONTINUE_TO_BUNDLE" = 1 ]; then
+        if builtin [ "$4" = "$HOME/.Brewfile" ]; then
+          if builtin [ "$2" = install ]; then return "$BUNDLE_INSTALL_EXIT"; fi
+          if builtin [ "$5" = --no-upgrade ]; then return "$BUNDLE_RECHECK_EXIT"; fi
+          return "$BUNDLE_CHECK_EXIT"
+        fi
         if builtin [ "$3" = --file ]; then
           if builtin [ "$2" = check ]; then return "$APP_STORE_CHECK_STATUS"; fi
           return "$APP_STORE_INSTALL_STATUS"
@@ -171,7 +181,9 @@ beforeEach(() => {
   copyFileSync(fileURLToPath(new URL('../script/setup-app-store', import.meta.url)), join(fixtureRepo, 'script/setup-app-store'));
   copyFileSync(fileURLToPath(new URL('../Brewfile.app-store', import.meta.url)), join(fixtureRepo, 'Brewfile.app-store'));
   writeFileSync(join(fixtureRepo, 'script/setup'), '#!/bin/bash\ncommand -v mise >/dev/null || exit 91\nprintf "fixture setup\\n" >> "$TRACE"\nprintf "setup diagnostics\\n" >&2\nexit "${SETUP_STATUS:-0}"\n', { mode: 0o755 });
-  writeFileSync(join(directory, 'home/.Brewfile'), '# Fixture: package operations are stubbed.\n');
+  writeFileSync(join(fixtureRepo, 'script/after-setup'), '#!/bin/bash\necho "fixture after-setup" >> "$TRACE"\nexit "$AFTER_EXIT"\n', { mode: 0o755 });
+  writeFileSync(join(fixtureRepo, '.Brewfile'), '# Fixture: package operations are stubbed.\n');
+  symlinkSync(join(fixtureRepo, '.Brewfile'), join(directory, 'home/.Brewfile'));
 });
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
@@ -180,6 +192,8 @@ afterEach(() => rmSync(directory, { recursive: true, force: true }));
 function environment(overrides: Record<string, string> = {}, entrypoint = 'bash') {
   return {
       HOME: join(directory, 'home'), USER: 'fixture', PATH: `${directory}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, ENTRYPOINT: entrypoint,
+      BUNDLE_CHECK_EXIT: '0', BUNDLE_INSTALL_EXIT: '0', BUNDLE_RECHECK_EXIT: '0', AFTER_EXIT: '0',
+      GROUPS_EXIT: '0', ARCH_EXIT: '0', GIT_READ_EXIT: '1', CLT_INSTALL_EXIT: '0',
       CI: '1', CLANG_QUERY_STATUS: '0', CLANG_QUERY_OUTPUT: 'Apple clang fixture', CLANG_AFTER_STATUS: '0', CLANG_AFTER_OUTPUT: 'Apple clang fixture', XCODE_LICENSE_STATUS: '0', CLT_PRESENT: '1', CLT_MARKER: join(directory, 'clt-installed'), GIT_CREDENTIAL_MODEL: '0', FILEVAULT_STATUS: 'FileVault is On.', FILEVAULT_EXIT: '0', FIREWALL_STATUS: 'Firewall is enabled. (State = 1)', FIREWALL_EXIT: '0', FIREWALL_APPLY_STATUS: '0', UPDATE_INSTALL_STATUS: '0', UPDATE_STATUS: 'No new software available.', UPDATE_EXIT: '0', SUDO_VALIDATE_STATUS: '0', SUDO_RESET_STATUS: '0', AUTH_MODEL: '0', FAST_CLOCK: '0', HOLD_UPDATE: '0', AUTH_FAIL_DURING_HOLD: '0',
       AUTH_MARKER: join(directory, 'authorized'), HOLD_MARKER: join(directory, 'held'), RELEASE_MARKER: join(directory, 'release'), REFRESH_MARKER: join(directory, 'refreshed'), TMPDIR: join(directory, 'tmp'), TRACE: join(directory, 'trace'),
       BOOTSTRAP_SCRIPT: join(directory, 'home/.dotfiles/bootstrap.sh'), DOCUMENTED_BOOTSTRAP: documentedCommand,
@@ -378,7 +392,7 @@ test('macOS update installation is explicit, does not request restart, and repor
   expect(result.exitCode, result.stderr.toString()).toBe(0);
   expect(result.trace).toContain('sudo --non-interactive softwareupdate --install --all');
   expect(result.trace).not.toMatch(/--restart|--force|brew |fdesetup enable/);
-  expect(run({ CI: '', UPDATE_INSTALL_STATUS: '9' }, ['--macos-updates']).exitCode).toBe(9);
+  expect(run({ CI: '', UPDATE_STATUS: '* Label: Fixture-OS-Update', UPDATE_INSTALL_STATUS: '9' }, ['--macos-updates']).exitCode).toBe(9);
 });
 
 test('failed CLT discovery cannot issue an empty or broad software-update install', () => {
@@ -496,10 +510,12 @@ test('native task declarations preserve standalone checks and interactive explic
   expect(JSON.stringify(config.tasks.verify)).not.toMatch(/security-apply|macos-updates/);
 });
 
-test('debug mode does not print an optional caller-provided GitHub credential', () => {
+test.each([false, true])('an ambient token cannot cause Keychain imports, deletion or disclosure (debug=%s)', debug => {
   const secret = 'SYNTHETIC_GITHUB_TOKEN_NEVER_LOG';
-  const result = run({ ...completeProvisioning, GIT_CREDENTIAL_MODEL: '1', GITHUB_TOKEN: secret }, ['--debug']);
+  const result = run({ ...completeProvisioning, GIT_CREDENTIAL_MODEL: '1', GITHUB_TOKEN: secret }, debug ? ['--debug'] : []);
   expect(result.exitCode).toBe(0);
+  expect(result.trace).toContain('git config --global credential.helper osxkeychain');
+  expect(result.trace).not.toMatch(/credential-osxkeychain (erase|store|get)/);
   expect(result.stdout.toString() + result.stderr.toString() + result.trace).not.toContain(secret);
 });
 
@@ -509,6 +525,60 @@ test('default bootstrap lists macOS updates but never installs them implicitly',
   expect(result.trace).toContain('softwareupdate --list');
   expect(result.trace).not.toContain('softwareupdate --install');
   expect(result.stdout.toString()).toContain('macOS updates deferred');
+});
+
+test.each([
+  ['groups', { GROUPS_EXIT: '9' }, 'sudo '],
+  ['architecture', { ARCH_EXIT: '9' }, 'brew update'],
+  ['firewall state', { FIREWALL_STATUS: 'Firewall is enabled. (State = 10)' }, 'compiler readiness'],
+  ['vault state', { FILEVAULT_STATUS: 'FileVault is On. Unknown state' }, 'compiler readiness'],
+  ['Git configuration', { GIT_READ_EXIT: '3' }, 'git config --global user.name'],
+  ['software updates', { UPDATE_STATUS: 'Software Update Tool\nFinding available software' }, 'brew install mise'],
+] as const)('failed or unrecognised %s query cannot unblock downstream work', (_, overrides, downstream) => {
+  const result = run({ ...completeProvisioning, ...overrides });
+  expect(result.exitCode).toBe(1);
+  expect(result.trace).not.toContain(downstream);
+  expect(result.stdout.toString()).not.toContain('Development setup complete');
+  if ('GIT_READ_EXIT' in overrides) expect(result.stderr.toString()).toContain('Git read diagnostic');
+});
+
+test.each(['Software Update Tool\nFinding available software', '* Label:   ', 'No new software available.\n* Label: Other'])('unknown or conflicting update list cannot authorize installation: %s', UPDATE_STATUS => {
+  const result = run({ CI: '', UPDATE_STATUS }, ['--macos-updates']);
+  expect(result.exitCode).toBe(1);
+  expect(result.trace).not.toContain('softwareupdate --install');
+  expect(result.stderr.toString()).toContain('not verified');
+});
+
+test('existing Git settings including identity and credential helper are not overwritten', () => {
+  const result = run({ ...completeProvisioning, GIT_READ_EXIT: '0', GIT_CREDENTIAL_MODEL: '1' });
+  expect(result.exitCode).toBe(0);
+  expect(result.trace).toContain('git config --get credential.helper');
+  expect(result.trace).not.toContain('git config --global');
+});
+
+test('explicit updates skip installation for a known empty catalog', () => {
+  const result = run({ CI: '' }, ['--macos-updates']);
+  expect(result.exitCode).toBe(0);
+  expect(result.trace).not.toContain('softwareupdate --install');
+});
+
+test('CLT text in an unrelated update title cannot select its label', () => {
+  const result = run({ CLT_PRESENT: '0', UPDATE_STATUS: '* Label: Other-OS-Update\n  Title: Command Line Tools compatibility' });
+  expect(result.exitCode).toBe(1);
+  expect(result.trace).not.toContain('softwareupdate -i');
+});
+
+test('only the newest compatible CLT label is installed from a mixed catalog', () => {
+  const result = run({ CLT_PRESENT: '0', UPDATE_STATUS: '* Label: Command Line Tools for Xcode-16.10\n* Label: Command Line Tools for Xcode-16.9\n* Label: macOS Update' });
+  expect(result.exitCode).toBe(77);
+  expect(result.trace.match(/softwareupdate -i .+/g)).toEqual(['softwareupdate -i Command Line Tools for Xcode-16.10']);
+});
+
+test('failed CLT installation stops before the compiler and releases the owned marker', () => {
+  const result = run({ CLT_PRESENT: '0', CLT_INSTALL_EXIT: '18', UPDATE_STATUS: '* Label: Command Line Tools for Xcode-16.4' });
+  expect(result.exitCode).toBe(18);
+  expect(result.trace).toContain('rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress');
+  expect(result.trace).not.toContain('compiler readiness');
 });
 
 test('failed status queries never become installation or overall-success decisions', () => {
@@ -549,6 +619,49 @@ test('a mise installer returning zero without a binary cannot continue', () => {
   const result = run({ ...completeProvisioning, HAVE_MISE: '0', MISE_NO_BINARY: '1' });
   expect(result.exitCode).toBe(1);
   expect(result.trace).not.toContain('fixture setup');
+});
+
+test.each(['setup', 'after-setup'])('missing required %s hook fails before deployment or Bundle', hook => {
+  rmSync(join(directory, 'home/.dotfiles/script', hook));
+  const result = run(completeProvisioning);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain(`script/${hook}`);
+  expect(result.trace).not.toMatch(/fixture setup|brew bundle/);
+});
+
+test.each(['missing', 'foreign'])('a %s Brewfile after deployment cannot trigger fallback or unrelated packages', kind => {
+  const path = join(directory, 'home/.Brewfile');
+  rmSync(path);
+  if (kind === 'foreign') writeFileSync(path, 'preserve');
+  const result = run(completeProvisioning);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('script/setup');
+  expect(result.trace).not.toMatch(/homebrew-brewfile|brew bundle|fixture after-setup/);
+  if (kind === 'foreign') expect(readFileSync(path, 'utf8')).toBe('preserve');
+});
+
+test('regular Bundle uses the deployed inventory and rechecks after installing missing packages', () => {
+  const result = run({ ...completeProvisioning, HOMEBREW_BUNDLE_FILE_GLOBAL: '/unrelated', BUNDLE_CHECK_EXIT: '1' });
+  expect(result.exitCode).toBe(0);
+  const file = join(directory, 'home/.Brewfile');
+  expect(result.trace.split('\n').filter(line => line.startsWith('brew bundle')).map(line => line.split(' (prefix=')[0])).toEqual([
+    `brew bundle check --file ${file}`, `brew bundle install --file ${file}`, `brew bundle check --file ${file} --no-upgrade`,
+  ]);
+  expect(result.trace).toContain('fixture after-setup');
+});
+
+test('an unexpected Bundle check failure cannot trigger installation', () => {
+  const result = run({ ...completeProvisioning, BUNDLE_CHECK_EXIT: '19' });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('Brewfile check failed (exit 19)');
+  expect(result.trace).not.toMatch(/brew bundle install|fixture after-setup/);
+});
+
+test.each(['BUNDLE_INSTALL_EXIT', 'BUNDLE_RECHECK_EXIT', 'AFTER_EXIT'])('%s failure prevents completion', key => {
+  const result = run({ ...completeProvisioning, BUNDLE_CHECK_EXIT: '1', [key]: '17' });
+  expect(result.exitCode).toBe(17);
+  if (key !== 'AFTER_EXIT') expect(result.trace).not.toContain('fixture after-setup');
+  expect(result.stdout.toString()).not.toContain('Development setup complete');
 });
 
 test('deployment conflicts remain visible and stop before package installation', () => {

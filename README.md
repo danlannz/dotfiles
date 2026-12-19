@@ -2,7 +2,7 @@
 
 ---
 
-My OSX dotfiles
+My macOS dotfiles
 
 Run the following command in a terminal to bootstrap a new machine
 
@@ -75,6 +75,8 @@ Bootstrap-owned privileged stages use **one native sudo authorization**, refresh
 
 Security settings and macOS updates are **not changed by default**. Bootstrap reports FileVault/firewall status and lists updates; FileVault setup/recovery and screen-lock choices stay in System Settings. `mise run security-check` is read-only (exit 2 means attention, 1 means unknown/error). `mise run security-apply` explicitly enables only the native firewall; `mise run macos-updates` explicitly requests updates without an automatic restart flag. The equivalent standalone bootstrap flags work before mise exists. Changing stages are separate opt-ins, not host-safe branch checks. See [provisioning security](docs/provisioning-security.md) for scope, headless limitations, legacy recovery files and tested behavior.
 
+Before switching devices, [review shared changes and device-local settings](docs/provisioning-security.md#before-syncing-another-device). Bootstrap preserves existing Git helpers and does not import `GITHUB_TOKEN` into Keychain. Sign in on each device separately.
+
 ### Shell setup
 
 The Oh My Zsh installer runs with `--unattended --keep-zshrc`: it preserves existing `.zshrc` files/symlinks, does not change the login shell, and does not launch an interactive shell. Missing custom plugins are repaired on reruns; existing plugin directories are left alone. Oh My Zsh download/installer and plugin-clone failures stop the hook.
@@ -115,7 +117,7 @@ Native integrations use the separate `mise run verify:vm` task in a prepared dis
 
 ### Modernisation
 
-The [living backlog](docs/modernisation-backlog.md) tracks the original audit, completed fixes, remaining safety/UX work and the mise adoption sequence. Original VS Code, credential-management and macOS-defaults TODOs are retained there.
+The [living backlog](docs/modernisation-backlog.md) tracks the original audit, completed fixes, remaining safety/UX work and the mise adoption sequence. The VS Code extension list still needs a device-by-device review before adding a restore step.
 
 See the [original audit](docs/dotfiles-audit.md), [mise fit review](docs/mise-fit-review.md), and [VM results](docs/utm-bootstrap-results.md) for evidence and limits. The [remaining runtime/package ownership inventory](docs/runtime-package-ownership.md) records local requirements, global CLI gaps and proposed optional boundaries without changing installed tools.
 

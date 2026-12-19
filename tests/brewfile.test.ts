@@ -16,6 +16,14 @@ test('the default bundle defers App Store apps to their own native manifest', ()
   expect(storeText).not.toMatch(/^\s*(brew|cask|tap)\s+/m);
 });
 
+test('laptop packages use current Homebrew names once, without Harvest or the old VisiData tap', () => {
+  for (const name of ['redis', 'visidata', 'notion', 'notion-calendar', 'redis-insight', 'raycast']) {
+    const entries = active.filter(item => item.name === name);
+    expect(entries.map(item => item.kind)).toEqual([['redis', 'visidata'].includes(name) ? 'brew' : 'cask']);
+  }
+  expect(active.some(item => ['redisinsight', 'saulpw/vd', 'saulpw/vd/visidata', 'Harvest'].includes(item.name))).toBe(false);
+});
+
 test('the Brewfile does not explicitly tap built-in or retired Homebrew sources', () => {
   const names = active.filter(item => item.kind === 'tap').map(item => item.name);
   for (const name of ['homebrew/bundle', 'homebrew/cask', 'homebrew/core', 'homebrew/services', 'homebrew/cask-versions']) {

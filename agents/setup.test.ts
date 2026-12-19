@@ -28,8 +28,8 @@ beforeEach(() => {
   const bin = join(directory, 'bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'bunx'), `#!${process.execPath}
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 const args = Bun.argv.slice(2);
 appendFileSync(process.env.CALL_LOG, JSON.stringify(args) + '\\n');
 if (process.env.MOCK_STATUS) process.exit(Number(process.env.MOCK_STATUS));
@@ -38,7 +38,19 @@ const name = args[args.indexOf('--skill') + 1];
 const folder = join(process.env.HOME, '.agents', 'skills', name);
 mkdirSync(folder, { recursive: true });
 writeFileSync(join(folder, 'SKILL.md'), '---\\nname: ' + name + '\\n---\\nDownloaded');
-if (process.env.MOCK_ERASE_LOCK) writeFileSync(process.env.TEST_LOCK, JSON.stringify({ version: 3, skills: {} }));
+const globalLock = process.env.XDG_STATE_HOME
+  ? join(process.env.XDG_STATE_HOME, 'skills', '.skill-lock.json')
+  : join(process.env.HOME, '.agents', '.skill-lock.json');
+if (process.env.MOCK_REWRITE_METADATA) {
+  const metadata = JSON.parse(readFileSync(globalLock, 'utf8'));
+  metadata.skills[name].updatedAt = '2099-01-01T00:00:00.000Z';
+  metadata.skills[name].skillFolderHash = 'unreviewed-upstream-hash';
+  mkdirSync(dirname(globalLock), { recursive: true });
+  writeFileSync(globalLock, JSON.stringify(metadata, null, 2));
+}
+if (process.env.MOCK_ERASE_LOCK) writeFileSync(globalLock, JSON.stringify({ version: 3, skills: {} }));
+if (process.env.MOCK_TRACKED_LOCK_TEXT) writeFileSync(process.env.TEST_LOCK, process.env.MOCK_TRACKED_LOCK_TEXT);
+if (process.env.MOCK_STATUS_AFTER_WRITE) process.exit(Number(process.env.MOCK_STATUS_AFTER_WRITE));
 `, { mode: 0o755 });
 });
 
@@ -214,6 +226,7 @@ test('dry-run plans missing downloads without linking, downloading, or creating 
   const result = run(['--dry-run']);
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toContain('Would run: bunx --bun skills@1.7.4 add');
+  expect(result.stdout.toString()).toContain('Would retain native CLI restore metadata in private per-run state');
   expect(existsSync(installed)).toBe(false);
   expect(existsSync(home)).toBe(false);
   expect(existsSync(join(directory, 'calls'))).toBe(false);
@@ -239,6 +252,95 @@ test('warns about unmanaged skills that Git would silently ignore', () => {
   expect(result.exitCode).toBe(0);
   expect(result.stderr.toString()).toContain('personal has no lockfile entry and is ignored by Git');
   expect(result.stderr.toString()).toContain('local-personal');
+});
+
+function restoreMetadata(parent = join(home, '.agents')) {
+  return readdirSync(parent).filter(name => name.startsWith('.restore-state-'))
+    .map(name => join(parent, name, 'skills', '.skill-lock.json'));
+}
+
+test('restoring missing skills does not rewrite the tracked native lock metadata', () => {
+  rmSync(installed, { recursive: true });
+  const original = readFileSync(lock, 'utf8');
+  const result = run([], { MOCK_REWRITE_METADATA: '1' });
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(join(installed, 'upstream', 'SKILL.md'), 'utf8')).toContain('Downloaded');
+  expect(readFileSync(lock, 'utf8')).toBe(original);
+  expect(realpathSync(join(home, '.agents', '.skill-lock.json'))).toBe(lock);
+  const metadata = restoreMetadata();
+  expect(metadata).toHaveLength(1);
+  expect(result.stdout.toString()).toContain(`Native restore metadata retained for review: ${metadata[0]}`);
+  expect(JSON.parse(readFileSync(metadata[0]!, 'utf8')).skills.upstream.skillFolderHash).toBe('unreviewed-upstream-hash');
+  expect(lstatSync(dirname(dirname(metadata[0]!))).mode & 0o777).toBe(0o700);
+  expect(lstatSync(metadata[0]!).mode & 0o777).toBe(0o600);
+  const calls = readFileSync(join(directory, 'calls'), 'utf8');
+  expect(run([], { MOCK_REWRITE_METADATA: '1' }).exitCode).toBe(0);
+  expect(readFileSync(lock, 'utf8')).toBe(original);
+  expect(restoreMetadata()).toEqual(metadata);
+  expect(readFileSync(join(directory, 'calls'), 'utf8')).toBe(calls);
+});
+
+test('failed restore retains native metadata and custom skills without adopting changes', () => {
+  rmSync(join(installed, 'upstream'), { recursive: true });
+  mkdirSync(join(installed, 'local-keep'));
+  const custom = join(installed, 'local-keep', 'SKILL.md');
+  writeFileSync(custom, '---\nname: local-keep\n---\nKeep this');
+  const original = readFileSync(lock, 'utf8');
+  const result = run([], { MOCK_REWRITE_METADATA: '1', MOCK_STATUS_AFTER_WRITE: '7' });
+  expect(result.exitCode).toBe(7);
+  expect(readFileSync(lock, 'utf8')).toBe(original);
+  expect(readFileSync(custom, 'utf8')).toContain('Keep this');
+  const metadata = restoreMetadata();
+  expect(metadata).toHaveLength(1);
+  expect(JSON.parse(readFileSync(metadata[0]!, 'utf8')).skills.upstream.skillFolderHash).toBe('unreviewed-upstream-hash');
+  expect(result.stdout.toString()).toContain(metadata[0]!);
+});
+
+test('restore state respects caller XDG location without rewriting its global link or unrelated state', () => {
+  rmSync(installed, { recursive: true });
+  const state = join(directory, 'caller state');
+  mkdirSync(state);
+  writeFileSync(join(state, 'keep'), 'Caller-owned state');
+  const original = readFileSync(lock, 'utf8');
+  expect(run([], { XDG_STATE_HOME: state, MOCK_REWRITE_METADATA: '1' }).exitCode).toBe(0);
+  expect(readFileSync(lock, 'utf8')).toBe(original);
+  expect(realpathSync(join(state, 'skills', '.skill-lock.json'))).toBe(lock);
+  expect(readFileSync(join(state, 'keep'), 'utf8')).toBe('Caller-owned state');
+  expect(restoreMetadata(join(state, 'skills'))).toHaveLength(1);
+  expect(existsSync(join(home, '.agents', '.skill-lock.json'))).toBe(false);
+});
+
+test('multiple downloads share one native restore state and preserve unmodified inventory entries', () => {
+  const metadata = JSON.parse(readFileSync(lock, 'utf8'));
+  metadata.skills.second = { ...metadata.skills.upstream, skillPath: 'skills/second/SKILL.md' };
+  metadata.skills.existing = { ...metadata.skills.upstream, skillPath: 'skills/existing/SKILL.md', skillFolderHash: 'keep' };
+  metadata.dismissed = { 'caller-choice': true };
+  writeFileSync(lock, JSON.stringify(metadata));
+  const original = readFileSync(lock, 'utf8');
+  rmSync(join(installed, 'upstream'), { recursive: true });
+  mkdirSync(join(installed, 'existing'));
+  writeFileSync(join(installed, 'existing', 'SKILL.md'), '---\nname: existing\n---\nExisting content');
+  expect(run([], { MOCK_REWRITE_METADATA: '1' }).exitCode).toBe(0);
+  expect(readFileSync(lock, 'utf8')).toBe(original);
+  const copies = restoreMetadata();
+  expect(copies).toHaveLength(1);
+  const updated = JSON.parse(readFileSync(copies[0]!, 'utf8'));
+  expect(updated.skills.upstream.skillFolderHash).toBe('unreviewed-upstream-hash');
+  expect(updated.skills.second.skillFolderHash).toBe('unreviewed-upstream-hash');
+  expect(updated.skills.existing).toEqual(metadata.skills.existing);
+  expect(updated.dismissed).toEqual(metadata.dismissed);
+  expect(readFileSync(join(installed, 'existing', 'SKILL.md'), 'utf8')).toContain('Existing content');
+});
+
+test('unexpected tracked-lock writes fail visibly without resetting caller edits', () => {
+  rmSync(installed, { recursive: true });
+  const changed = '{"version":3,"skills":{},"caller":"preserve this edit"}';
+  const result = run([], { MOCK_TRACKED_LOCK_TEXT: changed });
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('Tracked skill metadata changed during setup');
+  expect(result.stderr.toString()).toContain('preserved, not reset');
+  expect(readFileSync(lock, 'utf8')).toBe(changed);
+  expect(restoreMetadata()).toHaveLength(1);
 });
 
 test('honors recorded Git refs when restoring', () => {
@@ -284,8 +386,10 @@ test('snapshots all downloads before CLI writes and detects lost lock entries', 
   metadata.skills.second = { ...metadata.skills.upstream, skillPath: 'skills/second/SKILL.md' };
   writeFileSync(lock, JSON.stringify(metadata));
   rmSync(installed, { recursive: true });
+  const original = readFileSync(lock, 'utf8');
   const result = run([], { MOCK_ERASE_LOCK: '1' });
   expect(result.exitCode).toBe(1);
+  expect(readFileSync(lock, 'utf8')).toBe(original);
   expect(readFileSync(join(directory, 'calls'), 'utf8').trim().split('\n')).toHaveLength(2);
   expect(result.stderr.toString()).toContain('Restore unexpectedly removed lockfile entry');
 });

@@ -50,7 +50,7 @@ function caffeinate() { :; }
 function fdesetup() { echo 'FileVault is On.'; }
 function socketfilterfw() { echo 'Firewall is enabled. (State = 1)'; }
 function softwareupdate() { echo 'No new software available.'; }
-function brew() { printf 'brew %s\n' "$*" >> "$TRACE"; if builtin [ "$1 $2" = 'install mise' ]; then exit 77; fi; }
+function brew() { printf 'brew %s\n' "$*" >> "$TRACE"; if builtin [ "$1 $2" = 'install mise' ] && builtin [ "$RUN_HOOKS" != 1 ]; then exit 77; fi; }
 function git() { if builtin [ "$1" = credential-osxkeychain ]; then return 1; fi; /usr/bin/git "$@"; }
 export -f '[' groups uname sudo caffeinate fdesetup socketfilterfw softwareupdate brew git
 `);
@@ -63,6 +63,65 @@ function run(extra: Record<string, string> = {}, script = downloaded, args: stri
   return Bun.spawnSync(['/bin/bash', script, ...args], { cwd: root,
     env: environment({ BASH_ENV: join(root, 'boundaries.sh'), DOTFILES_REVISION: revision, ...extra }), stdout: 'pipe', stderr: 'pipe' });
 }
+
+test('pinned bootstrap resumes interrupted skills, repeats cleanly and refuses later edits', () => {
+  // Keep the real Git/source checks and agent module; replace deployment and downloads.
+  git(['switch', 'candidate'], origin);
+  mkdirSync(join(origin, 'agents'));
+  for (const file of ['agents/setup.ts', 'agents/instructions.md', '.gitignore']) {
+    copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(origin, file));
+  }
+  const skills = Object.fromEntries(['first', 'second'].map(name => [name, {
+    sourceType: 'github', sourceUrl: 'https://github.com/example/skills.git', skillPath: `skills/${name}/SKILL.md`,
+  }]));
+  writeFileSync(join(origin, 'agents/.skill-lock.json'), JSON.stringify({ version: 3, skills }));
+  writeFileSync(join(origin, '.Brewfile'), '# Fixture only\n');
+  rmSync(join(home, '.Brewfile'));
+  writeFileSync(join(origin, 'script/setup'), `#!/bin/bash
+[ "$HOME/.Brewfile" -ef "$PWD/.Brewfile" ] || ln -s "$PWD/.Brewfile" "$HOME/.Brewfile"
+`, { mode: 0o755 });
+  writeFileSync(join(origin, 'script/after-setup'), '#!/bin/bash\nexport PATH="$FIXTURE_BIN:/usr/bin:/bin"\nexec "$FIXTURE_BUN" agents/setup.ts\n', { mode: 0o755 });
+  writeFileSync(join(root, 'bin/bunx'), `#!/bin/bash
+set -eu
+while [ "$1" != --skill ]; do shift; done
+name=$2
+echo "download $name" >> "$TRACE"
+if [ "$name" = second ] && [ "$INTERRUPT" = yes ]; then echo 'interrupted download' >&2; exit 17; fi
+folder="$HOME/.agents/skills/$name"
+mkdir "$folder"
+printf '%s\\n' '---' "name: $name" '---' > "$folder/SKILL.md"
+printf '\\n' >> "$XDG_STATE_HOME/skills/.skill-lock.json"
+`, { mode: 0o755 });
+  git(['add', '.'], origin);
+  git(['commit', '-m', 'Hook recovery fixture'], origin);
+  revision = git(['rev-parse', 'HEAD'], origin);
+  const checkout = join(home, '.dotfiles');
+  const env = { RUN_HOOKS: '1', FIXTURE_BIN: join(root, 'bin'), FIXTURE_BUN: process.execPath, INTERRUPT: 'no' };
+  const failed = run({ ...env, INTERRUPT: 'yes' });
+  expect(failed.exitCode, failed.stderr.toString()).toBe(17);
+  expect(failed.stderr.toString()).toContain('interrupted download');
+  expect(failed.stdout.toString()).not.toContain('Development setup complete');
+  expect(git(['status', '--porcelain'], checkout)).toBe('');
+  const override = join(home, '.zshrc.local');
+  writeFileSync(override, '# machine-owned');
+  for (let i = 0; i < 2; i++) {
+    const result = run(env);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain('Development setup complete');
+    expect(git(['status', '--porcelain'], checkout)).toBe('');
+    expect(readFileSync(override, 'utf8')).toBe('# machine-owned');
+  }
+  const trace = readFileSync(join(root, 'trace'), 'utf8');
+  expect(trace.match(/download \w+/g)).toEqual(['download first', 'download second', 'download second']);
+  expect(trace).not.toContain('brew bundle install');
+  const lock = join(checkout, 'agents/.skill-lock.json');
+  writeFileSync(lock, 'manual edit');
+  const refused = run(env);
+  expect(refused.exitCode).toBe(1);
+  expect(refused.stderr.toString()).toContain('local changes');
+  expect(readFileSync(lock, 'utf8')).toBe('manual edit');
+  expect(readFileSync(join(root, 'trace'), 'utf8').slice(trace.length)).not.toMatch(/brew install mise|brew bundle|download /);
+}, 20_000);
 
 test('explicit local bootstrap works offline without updating or stashing local edits', () => {
   const checkout = join(home, '.dotfiles');

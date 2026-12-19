@@ -151,20 +151,8 @@ INTERACTIVE=""
 GIT_NAME="Daniel Landers"
 GIT_EMAIL="daniel@landers.co.nz"
 GITHUB_USER="danlannz"
-# GITHUB_TOKEN=
 # CUSTOM_HOMEBREW_TAP=
 # CUSTOM_BREW_COMMAND=
-
-# Suppress shell tracing around optional caller-provided credentials.
-clear_debug() {
-  set +x
-}
-
-reset_debug() {
-  if [ -n "$DEBUG" ]; then
-    set -x
-  fi
-}
 
 # Native sudo owns password entry and its per-terminal credential cache.
 # Headless callers must supply an existing authorization or their own askpass.
@@ -222,21 +210,9 @@ log()   { STEP="$*"; sudo_refresh; echo "--> $*"; }
 logn()  { STEP="$*"; sudo_refresh; printf -- "--> %s " "$*"; }
 logk()  { STEP="";   echo "OK"; }
 
-# Given a list of scripts in the dotfiles repo, run the first one that exists
-run_dotfile_scripts() {
-  if [ -d ~/.dotfiles ]; then
-    (
-      cd ~/.dotfiles
-      for i in "$@"; do
-        if [ -f "$i" ] && [ -x "$i" ]; then
-          log "Running dotfiles $i:"
-          # Preserve actionable conflict/installer diagnostics in normal runs too.
-          "$i"
-          break
-        fi
-      done
-    )
-  fi
+run_dotfile_script() {
+  log "Running dotfiles $1:"
+  (cd "$HOME/.dotfiles" && "./$1")
 }
 
 # Read-only diagnostics: exit 0 = checked/on, 2 = attention needed, 1 = unknown/error.
@@ -250,8 +226,8 @@ security_check() {
   printf '%s\n' "$vault"
   case "$vault" in
     *"Encryption in progress"*|*"Decryption in progress"*|*"will be enabled after the next restart"*) pending=2 ;;
-    "FileVault is On."*) ;;
-    "FileVault is Off."*) pending=2 ;;
+    "FileVault is On.") ;;
+    "FileVault is Off.") pending=2 ;;
     *) echo "!!! Unrecognised FileVault status; security is not verified." >&2; return 1 ;;
   esac
   if ! firewall=$(PATH="$PATH:/usr/libexec/ApplicationFirewall" LC_ALL=C socketfilterfw --getglobalstate); then
@@ -260,8 +236,8 @@ security_check() {
   fi
   printf '%s\n' "$firewall"
   case "$firewall" in
-    *"State = 1"*|*"State = 2"*) ;;
-    *"State = 0"*) pending=2 ;;
+    "Firewall is enabled. (State = 1)"|"Firewall is enabled. (State = 2)"|"Firewall is enabled. Blocking all incoming connections. (State = 2)") ;;
+    "Firewall is disabled. (State = 0)") pending=2 ;;
     *) echo "!!! Unrecognised firewall status; security is not verified." >&2; return 1 ;;
   esac
   if [ -e "$HOME/Desktop/FileVault Recovery Key.txt" ] || [ -L "$HOME/Desktop/FileVault Recovery Key.txt" ]; then
@@ -273,13 +249,22 @@ security_check() {
 }
 
 list_updates() {
-  local update_status
-  if update_status=$(LC_ALL=C softwareupdate --list); then
-    [ -n "$update_status" ] || abort "Software update status was empty; it is not verified."
-    printf '%s\n' "$update_status"
-  else
+  local update_status line none='' label='^[[:space:]]*[*-][[:space:]]+Label:[[:space:]]+[^[:space:]]'
+  UPDATES_AVAILABLE=''
+  # Some versions print the no-updates result on stderr.
+  if ! update_status=$(LC_ALL=C softwareupdate --list 2>&1); then
+    printf '%s\n' "$update_status" >&2
     abort "Software update status query failed; no updates were requested."
   fi
+  while IFS= read -r line; do
+    if [[ $line =~ $label ]]; then UPDATES_AVAILABLE=1; fi
+    if [ "$line" = 'No new software available.' ]; then none=1; fi
+  done <<< "$update_status"
+  if [ "$none" = "$UPDATES_AVAILABLE" ]; then
+    printf '%s\n' "$update_status" >&2
+    abort "Software update status was empty, unknown or conflicting; it is not verified."
+  fi
+  printf '%s\n' "$update_status"
 }
 
 if [ "$MODE" = security-check ]; then
@@ -289,7 +274,11 @@ if [ "$MODE" = security-check ]; then
 fi
 
 [ "$USER" = "root" ] && abort "Run as yourself, not root."
-groups | grep $Q -E "\b(admin)\b" || abort "Add $USER to the admin group."
+membership=$(groups) || abort 'Could not verify group membership.'
+case " $membership " in
+  *' admin '*) ;;
+  *) abort "Add $USER to the admin group." ;;
+esac
 sudo_init
 start_sudo_keepalive
 
@@ -307,6 +296,10 @@ fi
 if [ "$MODE" = macos-updates ]; then
   log "Explicit macOS update installation requested (no automatic restart flag):"
   list_updates
+  if [ -z "$UPDATES_AVAILABLE" ]; then
+    SUCCESS=1
+    exit 0
+  fi
   sudo_run softwareupdate --install --all
   echo "Update command completed. Review any native restart/owner-authorization requirements; no restart was requested by bootstrap."
   SUCCESS="1"
@@ -344,12 +337,12 @@ then
   if ! CLT_LIST=$(LC_ALL=C softwareupdate --list); then
     abort "Command Line Tools discovery failed; no update installation was requested."
   fi
-  CLT_PACKAGE=$(printf '%s\n' "$CLT_LIST" | \
-                grep -B 1 "Command Line Tools" | \
-                awk -F"*" '/^ *\*/ {print $2}' | \
-                sed -e 's/^ *Label: //' -e 's/^ *//' | \
-                sort -V |
-                tail -n1)
+  # Match only installable CLT labels, never a preceding package or title.
+  CLT_PACKAGE=$(set -o pipefail
+    awk '/^[[:space:]]*\* Label: Command Line Tools for Xcode[- ][0-9]+(\.[0-9]+)*$/ {
+      sub(/^[[:space:]]*\* Label: /, ""); print
+    }' <<< "$CLT_LIST" | sort -V | tail -n1
+  ) || abort 'Could not parse Command Line Tools updates.'
   [ -n "$CLT_PACKAGE" ] || abort "No compatible Command Line Tools update was found; install the tools manually first."
   sudo_run softwareupdate -i "$CLT_PACKAGE"
   if [ -n "$CLT_PLACEHOLDER_CREATED" ]; then
@@ -362,6 +355,7 @@ then
       echo
       logn "Requesting user install of Xcode Command Line Tools:"
       xcode-select --install
+      abort 'Finish the native Command Line Tools installation, then rerun bootstrap.'
     else
       echo
       abort "Run 'xcode-select --install' to install the Xcode Command Line Tools."
@@ -404,50 +398,33 @@ xcode_license
 
 # Setup Git configuration.
 logn "Configuring Git:"
-if [ -n "$GIT_NAME" ] && ! git config user.name >/dev/null; then
-  git config --global user.name "$GIT_NAME"
-fi
+# Only exit 1 from --get means absent. Never print existing values, even in debug.
+seed_git_config() {
+  local status
+  if git config --get "$1" >/dev/null; then return 0; else status=$?; fi
+  [ "$status" -eq 1 ] || abort "Could not read Git setting $1 (exit $status)."
+  git config --global "$1" "$2"
+}
+seed_git_config user.name "$GIT_NAME"
+seed_git_config user.email "$GIT_EMAIL"
+seed_git_config github.user "$GITHUB_USER"
+seed_git_config push.default simple
 
-if [ -n "$GIT_EMAIL" ] && ! git config user.email >/dev/null; then
-  git config --global user.email "$GIT_EMAIL"
-fi
-
-if [ -n "$GITHUB_USER" ] && [ "$(git config github.user)" != "$GITHUB_USER" ]; then
-  git config --global github.user "$GITHUB_USER"
-fi
-
-# Squelch git 2.x warning message when pushing
-if ! git config push.default >/dev/null; then
-  git config --global push.default simple
-fi
-
-# # Setup GitHub HTTPS credentials.
-if git credential-osxkeychain 2>&1 | grep $Q "git.credential-osxkeychain"
-then
-  if [ "$(git config --global credential.helper)" != "osxkeychain" ]
-  then
-    git config --global credential.helper osxkeychain
-  fi
-
-  # Caller-provided credentials must never enter xtrace, including condition tests.
-  clear_debug
-  if [ -n "$GITHUB_USER" ] && [ -n "$GITHUB_TOKEN" ]
-  then
-    printf "protocol=https\\nhost=github.com\\n" | git credential-osxkeychain erase
-    printf "protocol=https\\nhost=github.com\\nusername=%s\\npassword=%s\\n" \
-          "$GITHUB_USER" "$GITHUB_TOKEN" \
-          | git credential-osxkeychain store
-  fi
-  reset_debug
+# Configure a missing helper only. Account sign-in and credential changes are manual.
+if git credential-osxkeychain 2>&1 | grep -q 'git.credential-osxkeychain'; then
+  seed_git_config credential.helper osxkeychain
+else
+  echo 'Optional Git Keychain helper not detected; skipping Keychain configuration.'
 fi
 logk
 
 # Select the native prefix before looking for brew; an Intel installation on an
 # Apple Silicon Mac must not determine where the native installation belongs.
-case "$(uname -m)" in
+architecture=$(uname -m) || abort 'Could not determine the native architecture.'
+case "$architecture" in
   arm64) HOMEBREW_PREFIX="/opt/homebrew" ;;
   x86_64) HOMEBREW_PREFIX="/usr/local" ;;
-  *) abort "Unsupported architecture for Homebrew: $(uname -m)" ;;
+  *) abort "Unsupported architecture for Homebrew: $architecture" ;;
 esac
 export PATH="$HOMEBREW_PREFIX/bin:$PATH"
 
@@ -524,44 +501,30 @@ fi
 
 # Deployment needs mise before Bundle can read the linked Brewfile. Explicit
 # local execution remains available without a GitHub source lookup.
-if [ -d "$HOME/.dotfiles" ]; then
-  # Ensure the chosen provider after its metadata refresh, even when an older
-  # mise is already in PATH: linking requires the new declaration's minimum.
-  # brew install ensures this prerequisite without a blanket package upgrade.
-  log "Ensuring mise for dotfile deployment:"
-  brew install mise
-  logk
-  command -v mise >/dev/null 2>&1 || abort "mise installation did not provide a usable binary."
-  run_dotfile_scripts script/setup script/bootstrap
-fi
+log "Ensuring mise for dotfile deployment:"
+brew install mise
+command -v mise >/dev/null 2>&1 || abort "mise installation did not provide a usable binary."
+logk
 
-# Setup Brewfile
-if [ -n "$GITHUB_USER" ] && { [ ! -f "$HOME/.Brewfile" ] || [ "$HOME/.Brewfile" -ef "$HOME/.homebrew-brewfile/Brewfile" ]; }; then
-  HOMEBREW_BREWFILE_URL="https://github.com/$GITHUB_USER/homebrew-brewfile"
+for hook in script/setup script/after-setup; do
+  [ -f "$HOME/.dotfiles/$hook" ] && [ -x "$HOME/.dotfiles/$hook" ] ||
+    abort "Missing or non-executable $hook; review the selected checkout before retrying."
+done
+run_dotfile_script script/setup
 
-  if git ls-remote "$HOMEBREW_BREWFILE_URL" &>/dev/null; then
-    log "Fetching $GITHUB_USER/homebrew-brewfile from GitHub:"
-    if [ ! -d "$HOME/.homebrew-brewfile" ]; then
-      log "Cloning to ~/.homebrew-brewfile:"
-      git clone $Q "$HOMEBREW_BREWFILE_URL" ~/.homebrew-brewfile
-      logk
-    else
-      (
-        cd ~/.homebrew-brewfile
-        git pull $Q
-      )
-    fi
-    ln -sf ~/.homebrew-brewfile/Brewfile ~/.Brewfile
-    logk
-  fi
+# Mise owns the link. Never fetch another inventory or replace a conflicting file.
+manifest="$HOME/.Brewfile"
+[ -f "$manifest" ] && [ "$manifest" -ef "$HOME/.dotfiles/.Brewfile" ] ||
+  abort 'Expected ~/.Brewfile from this checkout; review ~/.dotfiles/script/setup --dry-run before retrying.'
+log "Checking packages from the deployed Brewfile:"
+bundle_status=0
+brew bundle check --file "$manifest" || bundle_status=$?
+if [ "$bundle_status" -ne 0 ]; then
+  [ "$bundle_status" -eq 1 ] || abort "Brewfile check failed (exit $bundle_status); not requesting installation."
+  brew bundle install --file "$manifest"
+  brew bundle check --file "$manifest" --no-upgrade
 fi
-
-# Install from local Brewfile
-if [ -f "$HOME/.Brewfile" ]; then
-  log "Installing from user Brewfile on GitHub:"
-  brew bundle check --global || brew bundle --global
-  logk
-fi
+logk
 
 # Account detection is not supported by current mas. Require explicit consent
 # after the user signs in through App Store; the standalone command is resumable.
@@ -592,7 +555,7 @@ if [ -n "$CUSTOM_BREW_COMMAND" ]; then
 fi
 
 # Run post-install dotfiles script
-run_dotfile_scripts script/after-setup
+run_dotfile_script script/after-setup
 
 log "Development setup complete. Review security and software update status above."
 SUCCESS="1"

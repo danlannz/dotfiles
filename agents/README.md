@@ -52,7 +52,11 @@ bun ~/.dotfiles/agents/setup.ts
 
 Setup validates existing skills and lock metadata, plans missing downloads, creates the global links, restores missing managed skills with CLI 1.7.4, then verifies links and collection structure. It supports GitHub sources (all current entries), honors explicit Git refs, and fails before linking if a missing source cannot be restored. Download failures return failure; rerunning resumes missing installs. Existing managed content is not overwritten by setup.
 
-Missing downloads resolve **current upstream content unless an explicit ref is recorded**. Hashes in the lockfile are change detectors, not downloadable versions; setup does not verify upstream hashes. Downloads may update the lockfile, so review it afterward. Malformed existing skills fail validation rather than being silently overwritten.
+Missing downloads resolve **current upstream content unless an explicit ref is recorded**. Hashes in the lockfile are change detectors, not downloadable versions; setup does not verify upstream hashes. Malformed existing skills fail validation rather than being silently overwritten.
+
+Automatic restoration must not dirty the tracked inventory merely because the native CLI refreshes timestamps or resolves a different hash. For missing downloads only, setup seeds a private per-run native state directory from the tracked lock and passes `XDG_STATE_HOME` **only to those CLI subprocesses**. Skills still install into the linked collection. The generated native lock is retained on success or failure at the printed path, under `~/.agents/.restore-state-*/skills/.skill-lock.json` (or beside the caller's XDG global lock). The state directory/file use modes `0700`/`0600`. Setup neither adopts that metadata nor resets tracked edits; unexpected tracked-lock changes fail visibly and are preserved. Repeats with no missing skills create no additional restore state; dry runs create none.
+
+Global links and explicit maintenance commands remain unchanged. Review generated metadata with `diff -u agents/.skill-lock.json <printed-native-lock-path>`; it is evidence for that restore, not an attestation of all installed content. Deliberate additions/updates through the commands below still write through the global lock link for review and commit. No automatic Git operations or pruning are performed.
 
 Existing directories/files or conflicting links are renamed to adjacent `*.backup-*` paths, not deleted or merged. Correct links are left alone. Review backups for machine-only skills. Restart agent sessions afterward. Pi's executable/package are supplied by the complete task above. Other agent applications, credentials, and subagent tooling are configured separately.
 
@@ -90,7 +94,7 @@ bunx --bun skills@1.7.4 add <owner/repo> --global --agent claude-code pi --skill
 bunx --bun skills@1.7.4 remove <name> --global --yes
 ```
 
-CLI operations write through the links. Upstream content stays ignored; review/commit `agents/.skill-lock.json` plus any `local-*` changes. Pull before updating, avoid concurrent Git/CLI writes, and rerun setup to validate or restore additions from another device. Existing skills aren't updated by setup: use the CLI update command. Removing a lock entry alone does not delete an already-downloaded skill on another device; remove that obsolete skill explicitly.
+These explicit maintenance operations write through the links; automatic setup restoration uses the separate native state described above. Upstream content stays ignored; review/commit `agents/.skill-lock.json` plus any `local-*` changes. Pull before updating, avoid concurrent Git/CLI writes, and rerun setup to validate or restore additions from another device. Existing skills aren't updated by setup: use the CLI update command. Removing a lock entry alone does not delete an already-downloaded skill on another device; remove that obsolete skill explicitly.
 
 No experimental project sync, custom install manifest, or duplicate plugin installations are involved. Global directory links were tested with CLI 1.7.4 add/update/remove; retest when upgrading the CLI.
 

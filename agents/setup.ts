@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,9 +121,10 @@ try {
   if (args.some(arg => arg !== '--dry-run')) throw new Error('Usage: bun agents/setup.ts [--dry-run]');
   const dryRun = args.includes('--dry-run');
   if (!readFileSync(instructions, 'utf8').trim()) throw new Error('Shared instructions.md must not be empty.');
+  const lockContents = readFileSync(lock);
   const entries = readEntries(lock);
   const initial = inspectCollection(skills, entries);
-  // Snapshot all restore commands before any CLI invocation can rewrite the shared lockfile.
+  // Plan from the tracked inventory, not metadata rewritten by a preceding install.
   const commands = initial.missing.map(name => restoreCommand(name, entries[name]!));
   for (const name of initial.untracked) {
     console.warn(`Warning: ${name} has no lockfile entry and is ignored by Git. Rename it to local-${name} (including frontmatter) to keep it in dotfiles.`);
@@ -134,10 +135,28 @@ try {
     if (dryRun) console.log(`Would link ${destination} -> ${source}`);
     else link(source, destination);
   }
+  let restoreLock: string | undefined;
+  let restoreEnvironment = process.env;
+  if (dryRun && commands.length) {
+    console.log('Would retain native CLI restore metadata in private per-run state; the tracked lock would not be updated.');
+  }
+  if (!dryRun && commands.length) {
+    // The CLI always writes timestamps and may resolve newer upstream hashes.
+    // Scope only its native state path; keep global links/manual maintenance unchanged.
+    const state = mkdtempSync(join(dirname(globalLock), '.restore-state-'));
+    mkdirSync(join(state, 'skills'), { mode: 0o700 });
+    restoreLock = join(state, 'skills', '.skill-lock.json');
+    writeFileSync(restoreLock, lockContents, { mode: 0o600 });
+    restoreEnvironment = { ...process.env, XDG_STATE_HOME: state };
+    console.log(`Native restore metadata retained for review: ${restoreLock} (not adopted into the tracked lock).`);
+  }
   for (const command of commands) {
     console.log(`${dryRun ? 'Would run' : 'Running'}: ${command.join(' ')}`);
     if (dryRun) continue;
-    const result = Bun.spawnSync(command, { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' });
+    const result = Bun.spawnSync(command, { env: restoreEnvironment, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' });
+    if (!readFileSync(lock).equals(lockContents)) {
+      throw new Error('Tracked skill metadata changed during setup; changes were preserved, not reset. Review before rerunning.');
+    }
     if (result.exitCode !== 0) process.exit(result.exitCode || 1);
   }
   if (!dryRun) {
@@ -146,7 +165,7 @@ try {
         throw new Error(`Global link does not resolve to the repo: ${destination}`);
       }
     }
-    const finalEntries = readEntries(globalLock);
+    const finalEntries = readEntries(restoreLock || globalLock);
     for (const name of Object.keys(entries)) {
       if (!Object.hasOwn(finalEntries, name)) throw new Error(`Restore unexpectedly removed lockfile entry: ${name}`);
     }

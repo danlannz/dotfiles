@@ -22,9 +22,16 @@ The Brewfile adds `mise` and removes `nvm`, direct Brew Bun, the now-unneeded Bu
 
 ## Deployment interface
 
-Requires **mise >= 2026.11.0**. After refreshing Homebrew metadata, bootstrap ensures the mise provider with a targeted `brew install mise` before invoking deployment, including when a mise binary already exists. Homebrew can upgrade an outdated prerequisite; relying only on `command -v` would strand old engines before Bundle could upgrade them. An existing local checkout can be deployed when the GitHub availability probe is offline. Hook stderr remains visible, including native conflict diagnostics.
+Requires **mise >= 2026.11.2**. After refreshing Homebrew metadata, bootstrap ensures the mise provider with a targeted `brew install mise` before invoking deployment, including when a mise binary already exists. Homebrew can upgrade an outdated prerequisite; relying only on `command -v` would strand old engines before Bundle could upgrade them. An existing local checkout can be deployed when the GitHub availability probe is offline. Hook stderr remains visible, including native conflict diagnostics.
 
 For an older existing mise, update the Homebrew metadata and **only** that prerequisite first: `brew update && brew upgrade mise`. The VM's deliberately stale cached metadata initially installed 2026.10.25; the metadata refresh and targeted upgrade delivered 2026.11.0. Do not work around the minimum version by disabling validation.
+
+### Setup and recovery today
+
+1. Bootstrap owns OS prerequisites, authorization and [source selection](published-bootstrap.md). An exact pinned repeat requires the same clean checkout. Resolve conflicts yourself; bootstrap never pulls another Brewfile repo or force-links a fallback.
+2. Both `script/setup` and `script/after-setup` must be executable before deployment begins. Restore missing hooks from the reviewed revision, not a different bootstrap script. `script/setup` delegates links to mise. If `~/.Brewfile` does not resolve to this checkout's `.Brewfile`, inspect `script/setup --dry-run`, preserve conflicts and rerun deployment deliberately.
+3. Homebrew owns package resolution. Bootstrap passes `--file "$HOME/.Brewfile"` explicitly so global overrides cannot select another inventory. A satisfied check skips installation; exit 1 requests installation, followed by a required `--no-upgrade` presence check. Other check failures stop immediately. For an interrupted install, inspect `brew bundle check --file "$HOME/.Brewfile" --verbose` and retry bootstrap after resolving the error. Existing package upgrade policy is unchanged.
+4. `script/after-setup` can be rerun after deployment and packages. It repairs missing shell dependencies then delegates to the `agents`, `terminal` and (outside CI) `macos-defaults-apply` mise tasks. For a narrower retry, invoke just the affected task. The read-only preference preview is `macos-defaults`. App Store and Mackup remain separate: `script/setup-app-store` after sign-in, `restore-settings` only after backup and ownership review.
 
 The public commands below **apply this checkout to the invoking user's HOME**. Do not run them on the host merely to test a branch:
 

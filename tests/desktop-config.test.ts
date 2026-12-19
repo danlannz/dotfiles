@@ -29,7 +29,11 @@ test('Yabai config uses supported settings and enables the intended automatic ba
   const result = configure();
   expect(result.exitCode).toBe(0);
   expect(result.stderr.toString()).toBe('');
-  expect(readFileSync(join(root, 'trace'), 'utf8')).toContain('-m config auto_balance on\n');
+  const trace = readFileSync(join(root, 'trace'), 'utf8');
+  expect(trace).toContain('-m config auto_balance on\n');
+  for (const app of ['Raycast', 'Postgres', 'Preview']) {
+    expect(trace).toContain(`-m rule --add app=^${app}$ manage=off\n`);
+  }
   expect(result.stdout.toString()).toContain('yabai configuration loaded');
 });
 
@@ -58,6 +62,10 @@ test('skhd active shortcuts are unambiguous and preserve the habitual rebalance 
   expect(active.get('alt-t')).toHaveLength(1);
   expect(active.get('alt-t')![0]).toContain('window --toggle float');
   expect(active.get('alt-x')).toEqual(['yabai -m space --mirror x-axis']);
+  expect(active.get('alt+ctrl-j')).toEqual(['yabai -m window --resize left:100:0 ; yabai -m window --resize right:-100:0']);
+  expect(active.get('alt+ctrl-k')).toEqual(['yabai -m window --resize right:100:0 ; yabai -m window --resize left:-100:0']);
+  expect(active.has('alt+ctrl-h')).toBe(false);
+  expect(active.has('alt+ctrl-l')).toBe(false);
 });
 
 test('Option-T centers a newly floating window but never applies a grid after returning to tiling', () => {

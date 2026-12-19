@@ -57,6 +57,7 @@ brew "poppler"                                                   # PDF rendering
 brew "pygments"                                                  # Generic syntax highlighter
 brew "protobuf"                                                  # Protocol Buffers compiler and libraries
 brew "railway"                                                   # Railway application deployment CLI
+brew "redis"                                                     # In-memory database; service activation is manual
 brew "ripgrep"                                                   # Fast recursive text search
 brew "rtk"                                                       # Reduce token-heavy command output for coding agents
 brew "rust"                                                      # Rust compiler and Cargo package manager
@@ -74,6 +75,7 @@ brew "thefuck"                                                   # Correct misty
 brew "tlrc"                                                      # Concise command examples
 brew "tree"                                                      # Display directory trees
 brew "uv"                                                        # Fast Python package and environment manager
+brew "visidata"                                                  # Explore tabular data in the terminal
 brew "wget"                                                      # Download files over HTTP/FTP
 brew "xz"                                                        # General-purpose compressed-file tools
 brew "zsh-completions"                                           # Additional Zsh completion definitions
@@ -108,10 +110,12 @@ cask "oversight"                                                 # Monitor micro
 cask "paseo"                                                     # Remote access to self-hosted coding agents
 # cask "ngrok"                                                   # Secure tunnels to local development services
 cask "notion"                                                    # Notes, documents, and collaborative workspace
+cask "notion-calendar"                                           # Desktop calendar for Notion
 cask "plex-media-server"                                         # Home media server
 # cask "postman"                                                 # API development and testing client # replaced by bruno
 cask "postgres-app"                                              # PostgreSQL server packaged as a macOS application
 cask "raycast"                                                   # Keyboard-driven launcher and productivity tools
+cask "redis-insight"                                             # Graphical Redis client
 # cask "sizeup"                                                  # OPTIONAL: keyboard-driven window positioning (compare with Divvy/Yabai)
 cask "smartgit"                                                  # Graphical Git client
 # cask "steam"                                                   # PC game distribution and launcher
